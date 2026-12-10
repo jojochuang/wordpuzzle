@@ -83,6 +83,8 @@
   const GRID = 4;
   const TAB_RATIO = 0.22; // 凸起相對單片邊長
 
+  const ADDED_SHEETS_KEY = "wordpuzzle_added_sheets_v1";
+
   const els = {
     setup: document.getElementById("setup"),
     teach: document.getElementById("teach"),
@@ -91,6 +93,7 @@
     bookLinkList: document.getElementById("book-link-list"),
     preview: document.getElementById("preview"),
     startBtn: document.getElementById("start-btn"),
+    customSheetBtn: document.getElementById("custom-sheet-btn"),
     reloadBtn: document.getElementById("reload-btn"),
     status: document.getElementById("status"),
     teachUnit: document.getElementById("teach-unit"),
@@ -174,8 +177,94 @@
     return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}`;
   }
 
+  function normalizeGid(gid) {
+    if (gid === 0 || gid === "0") return "0";
+    if (gid == null || gid === "") return "0";
+    return String(gid);
+  }
+
+  function customBookId(sheetId, gid) {
+    return `custom::${sheetId}::${normalizeGid(gid)}`;
+  }
+
+  function readAddedSheets() {
+    try {
+      const list = JSON.parse(localStorage.getItem(ADDED_SHEETS_KEY) || "[]");
+      if (!Array.isArray(list)) return [];
+      return list
+        .filter((s) => s && s.id)
+        .map((s) => ({
+          id: String(s.id),
+          gid: normalizeGid(s.gid),
+          title: String(s.title || "自訂試算表"),
+        }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeAddedSheets(list) {
+    try {
+      localStorage.setItem(ADDED_SHEETS_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function addedSheetToBook(s) {
+    return {
+      id: customBookId(s.id, s.gid),
+      sheetId: s.id,
+      gid: normalizeGid(s.gid),
+      name: s.title || "自訂試算表",
+      layout: "rows",
+      custom: true,
+    };
+  }
+
+  function getAllBooks() {
+    return BOOKS.concat(readAddedSheets().map(addedSheetToBook));
+  }
+
   function getBookById(bookId) {
-    return BOOKS.find((b) => b.id === bookId) || null;
+    if (!bookId) return null;
+    return getAllBooks().find((b) => b.id === bookId) || null;
+  }
+
+  function upsertAddedSheet(sheetId, gid, titleHint) {
+    const gidNorm = normalizeGid(gid);
+    const list = readAddedSheets().filter(
+      (s) => !(s.id === sheetId && normalizeGid(s.gid) === gidNorm)
+    );
+    const title = (titleHint || "").trim() || "自訂試算表";
+    list.push({ id: sheetId, gid: gidNorm, title });
+    writeAddedSheets(list);
+    return customBookId(sheetId, gidNorm);
+  }
+
+  function extractSheetIdFromPaste(text) {
+    const t = (text || "").trim();
+    const m = t.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/i);
+    if (m) return m[1];
+    if (/^[a-zA-Z0-9-_]{20,}$/.test(t)) return t;
+    return "";
+  }
+
+  function extractGidFromUrl(url) {
+    if (!url || typeof url !== "string") return "0";
+    const m = url.match(/[?&#]gid=(\d+)/i);
+    return m ? m[1] : "0";
+  }
+
+  function buildCustomShareUrl(sheetIdVal, gidVal, lessonNum) {
+    const q = new URLSearchParams();
+    q.set("sheet_id", sheetIdVal);
+    q.set("gid", normalizeGid(gidVal));
+    if (lessonNum >= 1) q.set("lesson", String(lessonNum));
+    const u = new URL(window.location.href);
+    u.search = "";
+    u.hash = "";
+    if (u.pathname.endsWith("/")) u.pathname += "index.html";
+    u.search = q.toString();
+    return u.toString();
   }
 
   function uniqueHanChars(raw) {
@@ -254,17 +343,32 @@
     els.status.textContent = msg || "";
   }
 
-  function fillBookSelect() {
-    els.bookSelect.innerHTML = BOOKS.map(
+  function fillBookSelect(selectedId) {
+    const books = getAllBooks();
+    const presetOpts = BOOKS.map(
       (b) => `<option value="${b.id}">${b.name}</option>`
     ).join("");
+    const customBooks = books.filter((b) => b.custom);
+    const customOpts = customBooks.length
+      ? `<optgroup label="自製內容">${customBooks
+          .map((b) => `<option value="${b.id}">${b.name}</option>`)
+          .join("")}</optgroup>`
+      : "";
+    els.bookSelect.innerHTML = presetOpts + customOpts;
     els.bookSelect.disabled = false;
+    if (selectedId && getBookById(selectedId)) {
+      els.bookSelect.value = selectedId;
+    }
     renderBookLinkButtons();
   }
 
   const PUBLIC_BASE_URL = "https://jojochuang.github.io/wordpuzzle/";
 
   function bookEntryUrl(bookId, lessonOneBased) {
+    const book = getBookById(bookId);
+    if (book && book.custom) {
+      return buildCustomShareUrl(book.sheetId, book.gid, lessonOneBased || 0);
+    }
     const u = new URL(PUBLIC_BASE_URL);
     u.searchParams.set("book", bookId);
     if (lessonOneBased >= 1) u.searchParams.set("lesson", String(lessonOneBased));
@@ -275,8 +379,17 @@
     if (!(window.history && window.history.replaceState)) return;
     try {
       const u = new URL(window.location.href);
-      if (bookId) u.searchParams.set("book", bookId);
-      else u.searchParams.delete("book");
+      const book = getBookById(bookId);
+      if (book && book.custom) {
+        u.searchParams.set("sheet_id", book.sheetId);
+        u.searchParams.set("gid", normalizeGid(book.gid));
+        u.searchParams.delete("book");
+      } else {
+        if (bookId) u.searchParams.set("book", bookId);
+        else u.searchParams.delete("book");
+        u.searchParams.delete("sheet_id");
+        u.searchParams.delete("gid");
+      }
       if (lessonOneBased >= 1) u.searchParams.set("lesson", String(lessonOneBased));
       else u.searchParams.delete("lesson");
       u.searchParams.delete("unit");
@@ -286,7 +399,13 @@
 
   function getBookIdFromQuery() {
     try {
-      const id = new URLSearchParams(window.location.search).get("book");
+      const p = new URLSearchParams(window.location.search);
+      const sid = (p.get("sheet_id") || "").trim();
+      if (sid) {
+        const gid = normalizeGid(p.get("gid"));
+        return upsertAddedSheet(sid, gid, "自訂試算表");
+      }
+      const id = p.get("book");
       if (id && getBookById(id)) return id;
     } catch (e) {}
     return BOOKS[0]?.id || "";
@@ -452,7 +571,7 @@
 
   /**
    * 已學過的生字＝前面美洲各冊全部 ＋ 本冊當前課次（含）以前。
-   * 不算 TK；若目前在 TK，只算 TK 本冊當前課以前。
+   * 不算 TK；若目前在 TK／自製內容，只算本冊當前課以前。
    */
   async function getLearnedCharSet(bookId, unitIndex) {
     const key = `${bookId}:${unitIndex}`;
@@ -462,8 +581,9 @@
     const ui = Math.max(0, unitIndex);
     const americaBooks = BOOKS.filter((b) => b.id !== "tk");
     const curBook = getBookById(bookId) || americaBooks[0];
+    const onlySelf = !curBook || curBook.id === "tk" || curBook.custom;
 
-    if (curBook && curBook.id !== "tk") {
+    if (!onlySelf) {
       const bi = americaBooks.findIndex((b) => b.id === curBook.id);
       for (let b = 0; b < bi; b += 1) {
         const units = await loadBook(americaBooks[b].id);
@@ -471,12 +591,8 @@
           for (const ch of u.chars) set.add(ch);
         }
       }
-      const curUnits = await loadBook(curBook.id);
-      const end = Math.min(ui, curUnits.length - 1);
-      for (let i = 0; i <= end; i += 1) {
-        for (const ch of curUnits[i].chars) set.add(ch);
-      }
-    } else if (curBook) {
+    }
+    if (curBook) {
       const curUnits = await loadBook(curBook.id);
       const end = Math.min(ui, curUnits.length - 1);
       for (let i = 0; i <= end; i += 1) {
@@ -1291,6 +1407,132 @@
     confettiRaf = requestAnimationFrame(frame);
   }
 
+  function initCustomSheetDialog() {
+    const dialog = document.getElementById("custom-sheet-dialog");
+    const openBtn = els.customSheetBtn;
+    const closeBtn = document.getElementById("custom-sheet-dialog-close");
+    const backdrop = document.getElementById("custom-sheet-dialog-backdrop");
+    const pasteEl = document.getElementById("custom-sheet-url");
+    const lessonEl = document.getElementById("custom-sheet-lesson");
+    const genBtn = document.getElementById("custom-sheet-gen-btn");
+    const addBtn = document.getElementById("custom-sheet-add-btn");
+    const errEl = document.getElementById("custom-sheet-err");
+    const resultBox = document.getElementById("custom-sheet-result");
+    const outEl = document.getElementById("custom-sheet-output");
+    const copyBtn = document.getElementById("custom-sheet-copy-btn");
+    const openLinkBtn = document.getElementById("custom-sheet-open-btn");
+    if (!dialog || !openBtn) return;
+
+    function showDialog(show) {
+      if (show) {
+        dialog.classList.remove("hidden");
+        document.body.style.overflow = "hidden";
+        if (pasteEl) pasteEl.focus();
+      } else {
+        dialog.classList.add("hidden");
+        document.body.style.overflow = "";
+      }
+    }
+
+    function showErr(msg) {
+      if (!errEl) return;
+      errEl.hidden = !msg;
+      errEl.textContent = msg || "";
+      if (msg && resultBox) resultBox.classList.remove("show");
+    }
+
+    function parsePaste() {
+      const raw = (pasteEl && pasteEl.value) || "";
+      if (!raw.trim()) {
+        showErr("請貼上試算表網址。");
+        return null;
+      }
+      const sid = extractSheetIdFromPaste(raw);
+      if (!sid) {
+        showErr("無法辨識試算表。請貼上 Google 試算表連結（網址中需有 /spreadsheets/d/…）。");
+        return null;
+      }
+      const gidParsed = extractGidFromUrl(raw) || "0";
+      let lessonNum = parseInt(lessonEl && lessonEl.value ? lessonEl.value : "1", 10);
+      if (isNaN(lessonNum) || lessonNum < 1) lessonNum = 1;
+      return {
+        sid,
+        gidParsed,
+        lessonNum,
+        shareUrl: buildCustomShareUrl(sid, gidParsed, lessonNum),
+      };
+    }
+
+    openBtn.addEventListener("click", () => {
+      showErr("");
+      if (resultBox) resultBox.classList.remove("show");
+      showDialog(true);
+    });
+    closeBtn && closeBtn.addEventListener("click", () => showDialog(false));
+    backdrop && backdrop.addEventListener("click", () => showDialog(false));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && dialog && !dialog.classList.contains("hidden")) {
+        showDialog(false);
+      }
+    });
+
+    genBtn &&
+      genBtn.addEventListener("click", () => {
+        showErr("");
+        const parsed = parsePaste();
+        if (!parsed) return;
+        if (outEl) outEl.value = parsed.shareUrl;
+        if (resultBox) resultBox.classList.add("show");
+      });
+
+    addBtn &&
+      addBtn.addEventListener("click", async () => {
+        showErr("");
+        const parsed = parsePaste();
+        if (!parsed) return;
+        if (outEl) outEl.value = parsed.shareUrl;
+        if (resultBox) resultBox.classList.add("show");
+        const bookId = upsertAddedSheet(parsed.sid, parsed.gidParsed, "自訂試算表");
+        fillBookSelect(bookId);
+        showDialog(false);
+        if (window.history && window.history.replaceState) {
+          try {
+            const u = new URL(parsed.shareUrl);
+            window.history.replaceState({}, "", u.pathname + u.search + u.hash);
+          } catch (e) {}
+        }
+        els.bookSelect.value = bookId;
+        await refreshCurrentBook();
+        if (parsed.lessonNum >= 1 && currentUnits.length) {
+          const idx = Math.min(parsed.lessonNum - 1, currentUnits.length - 1);
+          els.unitSelect.value = String(idx);
+          updatePreview();
+          syncBookQuery(bookId, parsed.lessonNum);
+        }
+        setStatus("已加入自製內容");
+      });
+
+    copyBtn &&
+      copyBtn.addEventListener("click", async () => {
+        const text = (outEl && outEl.value) || "";
+        if (!text) return;
+        const ok = await copyText(text);
+        if (ok) {
+          const label = copyBtn.textContent;
+          copyBtn.textContent = "已複製";
+          setTimeout(() => {
+            copyBtn.textContent = label;
+          }, 1500);
+        }
+      });
+
+    openLinkBtn &&
+      openLinkBtn.addEventListener("click", () => {
+        const text = (outEl && outEl.value) || "";
+        if (text) window.location.href = text;
+      });
+  }
+
   function bindEvents() {
     els.bookSelect.addEventListener("change", refreshCurrentBook);
     els.unitSelect.addEventListener("change", updatePreview);
@@ -1370,13 +1612,13 @@
 
   async function init() {
     bindEvents();
+    initCustomSheetDialog();
     updateTermPoolBtn();
-    fillBookSelect();
     const fromQuery = getBookIdFromQuery();
-    if (fromQuery) els.bookSelect.value = fromQuery;
+    fillBookSelect(fromQuery);
     await refreshCurrentBook();
 
-    // ?book=book1&lesson=1 → 直接進入該課教學
+    // ?book=book1&lesson=1 或 ?sheet_id=…&lesson=1 → 直接進入該課教學
     const lesson = getLessonFromQuery();
     if (lesson >= 1 && currentUnits.length) {
       const idx = Math.min(lesson - 1, currentUnits.length - 1);
