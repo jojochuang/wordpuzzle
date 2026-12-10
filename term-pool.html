@@ -243,7 +243,8 @@
       gap: 0.55rem;
       justify-content: flex-end;
     }
-    .swipe-listen-btn {
+    .swipe-listen-btn,
+    .gravity-btn {
       flex: 0 0 auto;
       border: 0;
       border-radius: 999px;
@@ -251,12 +252,22 @@
       font: inherit;
       font-weight: 700;
       cursor: pointer;
-      background: #3949ab;
       color: #fff;
       white-space: nowrap;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+    }
+    .swipe-listen-btn {
+      background: #3949ab;
       box-shadow: 0 8px 20px rgba(57, 73, 171, 0.22);
     }
-    .swipe-listen-btn:hover { filter: brightness(1.05); }
+    .gravity-btn {
+      background: #0f766e;
+      box-shadow: 0 8px 20px rgba(15, 118, 110, 0.22);
+    }
+    .swipe-listen-btn:hover,
+    .gravity-btn:hover { filter: brightness(1.05); }
     .swipe-listen-btn:disabled {
       opacity: 0.55;
       cursor: default;
@@ -470,6 +481,9 @@
             <button type="button" class="voice-mode-btn" data-mode="both">中文和廣東話</button>
             <button type="button" class="voice-mode-btn" data-mode="zh_en">中文和英文</button>
           </span>
+          <a id="gravityBtn" class="gravity-btn" href="gravity.html" title="把語詞庫匯入射擊遊戲（像 Quizlet Gravity）">
+            射擊遊戲
+          </a>
           <button id="swipeListenBtn" class="swipe-listen-btn" type="button" title="全螢幕左右滑聽中文語詞與句子">
             滑動聽讀
           </button>
@@ -478,7 +492,7 @@
           </button>
         </div>
       </div>
-      <p class="hint">點選語詞查看解釋與造句；或按「滑動聽讀」左右滑聽讀。選「中文和英文」時，中文唸完會接著唸對應英文翻譯。語詞旁的 × 可從本頁語詞庫移除。</p>
+      <p class="hint">點選語詞查看解釋與造句；或按「射擊遊戲」直接用本頁語詞庫練習（注音字型顯示，不必上傳圖卡）。也可「滑動聽讀」。語詞旁的 × 可從本頁語詞庫移除。</p>
 
       <p id="status" class="status"></p>
       <div id="list" class="list"></div>
