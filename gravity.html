@@ -13,6 +13,11 @@
       src: url("fonts/BpmfZihiKaiStd/BpmfZihiKaiStd-Regular.ttf") format("truetype");
       font-display: block;
     }
+    @font-face {
+      font-family: "BpmfZihiOnly";
+      src: url("fonts/BpmfZihiOnly-R.ttf") format("truetype");
+      font-display: block;
+    }
     :root {
       --ink: #e8eef7;
       --ink-dim: #9aadc4;
@@ -22,7 +27,10 @@
       --warn: #fbbf24;
       --panel: rgba(15, 23, 42, 0.78);
       --line: rgba(148, 163, 184, 0.28);
+      --bubble: #9ec9e8;
+      --bubble-ink: #c62828;
       --font-bpmf: "BpmfZihiKaiStd", "標楷體", serif;
+      --font-zhuyin: "BpmfZihiOnly", "BpmfZihiKaiStd", sans-serif;
       --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
     }
     * { box-sizing: border-box; }
@@ -33,18 +41,17 @@
       font-family: var(--font-sans);
       color: var(--ink);
       background:
-        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(45, 212, 191, 0.18), transparent 55%),
-        radial-gradient(ellipse 60% 40% at 80% 80%, rgba(56, 189, 248, 0.12), transparent 50%),
-        #0b1220;
+        radial-gradient(ellipse 90% 55% at 50% -8%, rgba(56, 189, 248, 0.16), transparent 55%),
+        radial-gradient(ellipse 50% 40% at 85% 90%, rgba(45, 212, 191, 0.1), transparent 50%),
+        #0a1628;
     }
     body { overflow: hidden; }
-    button, select, input { font: inherit; }
+    button, select { font: inherit; }
     .screen {
       position: fixed;
       inset: 0;
       display: flex;
       flex-direction: column;
-      padding: max(0.75rem, env(safe-area-inset-top)) 1rem max(0.75rem, env(safe-area-inset-bottom));
     }
     .screen[hidden] { display: none !important; }
 
@@ -53,6 +60,7 @@
       align-items: center;
       justify-content: center;
       overflow: auto;
+      padding: max(0.75rem, env(safe-area-inset-top)) 1rem max(0.75rem, env(safe-area-inset-bottom));
     }
     .setup-card {
       width: min(100%, 440px);
@@ -129,40 +137,71 @@
 
     /* —— 遊戲 —— */
     #play {
-      padding: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% 0%, rgba(30, 64, 120, 0.45), transparent 60%),
+        #071222;
     }
-    .hud {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
+    .top-bar {
+      position: relative;
       z-index: 5;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-      padding: max(0.55rem, env(safe-area-inset-top)) 0.75rem 0.45rem;
-      background: linear-gradient(180deg, rgba(11, 18, 32, 0.92), transparent);
-      pointer-events: none;
+      padding: max(0.45rem, env(safe-area-inset-top)) 0.75rem 0.35rem;
     }
-    .hud > * { pointer-events: auto; }
-    .hud-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-    }
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      padding: 0.28rem 0.65rem;
+    .progress-track {
+      height: 10px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid var(--line);
-      font-size: 0.82rem;
-      font-weight: 700;
+      background: rgba(148, 163, 184, 0.25);
+      overflow: hidden;
     }
-    .chip.warn { border-color: rgba(248, 113, 113, 0.55); color: var(--danger); }
-    .sky {
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #a78bfa, #c4b5fd);
+      transition: width 280ms ease;
+    }
+    .prompt-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.25rem;
+      margin-top: 0.55rem;
+      min-height: 4.2rem;
+    }
+    .prompt-btn {
+      width: 3.4rem;
+      height: 3.4rem;
+      border: 0;
+      border-radius: 14px;
+      background: #f1f5f9;
+      color: #0f172a;
+      font-size: 1.55rem;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    }
+    .prompt-btn:active { transform: scale(0.96); }
+    .prompt-zhuyin {
+      max-width: min(92vw, 420px);
+      padding: 0.35rem 0.85rem 0.55rem;
+      border-radius: 14px;
+      background: rgba(241, 245, 249, 0.95);
+      color: #0f172a;
+      font-family: var(--font-zhuyin);
+      font-size: clamp(1.8rem, 7vw, 2.6rem);
+      line-height: 1.35;
+      letter-spacing: 0.06em;
+      text-align: center;
+      word-break: break-word;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+    }
+    .prompt-zhuyin[hidden],
+    .prompt-btn[hidden] { display: none !important; }
+    .round-num {
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: #cbd5e1;
+    }
+
+    .arena {
       position: relative;
       flex: 1;
       min-height: 0;
@@ -171,127 +210,183 @@
     .stars {
       position: absolute;
       inset: 0;
-      background-image:
-        radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,255,255,0.7), transparent),
-        radial-gradient(1px 1px at 28% 62%, rgba(255,255,255,0.45), transparent),
-        radial-gradient(1.5px 1.5px at 48% 28%, rgba(255,255,255,0.55), transparent),
-        radial-gradient(1px 1px at 72% 14%, rgba(255,255,255,0.5), transparent),
-        radial-gradient(1.5px 1.5px at 86% 48%, rgba(255,255,255,0.6), transparent),
-        radial-gradient(1px 1px at 64% 78%, rgba(255,255,255,0.35), transparent);
-      opacity: 0.7;
       pointer-events: none;
+      background-image:
+        radial-gradient(1.5px 1.5px at 10% 20%, rgba(255,255,255,0.65), transparent),
+        radial-gradient(1px 1px at 30% 70%, rgba(255,255,255,0.4), transparent),
+        radial-gradient(1.5px 1.5px at 55% 25%, rgba(255,255,255,0.55), transparent),
+        radial-gradient(1px 1px at 78% 15%, rgba(255,255,255,0.5), transparent),
+        radial-gradient(1.5px 1.5px at 88% 55%, rgba(255,255,255,0.45), transparent);
+      opacity: 0.75;
     }
-    .asteroid {
+
+    .bubble {
       position: absolute;
-      left: 50%;
-      top: -12%;
-      transform: translateX(-50%);
-      width: min(78vw, 320px);
-      min-height: 4.8rem;
-      padding: 1rem 1.1rem;
-      border-radius: 50% 42% 48% 44% / 46% 48% 42% 50%;
+      width: var(--size, 118px);
+      height: var(--size, 118px);
+      border: 0;
+      padding: 0.35rem;
+      border-radius: 50%;
       background:
-        radial-gradient(circle at 30% 28%, rgba(255,255,255,0.18), transparent 42%),
-        linear-gradient(145deg, #64748b, #334155 55%, #1e293b);
-      border: 2px solid rgba(226, 232, 240, 0.35);
-      box-shadow: 0 12px 28px rgba(0,0,0,0.4);
+        radial-gradient(circle at 35% 28%, rgba(255,255,255,0.55), transparent 42%),
+        radial-gradient(circle at 50% 55%, var(--bubble), #6fa8d6 78%);
+      box-shadow:
+        0 10px 24px rgba(0,0,0,0.28),
+        inset 0 -6px 14px rgba(15, 60, 100, 0.18);
+      color: var(--bubble-ink);
+      font-family: var(--font-bpmf);
+      font-size: clamp(1.35rem, 4.5vw, 1.85rem);
+      font-weight: 400;
+      line-height: 1.75;
+      cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       text-align: center;
-      font-size: clamp(1.05rem, 3.8vw, 1.35rem);
-      font-weight: 700;
-      line-height: 1.4;
       word-break: break-word;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      /* 花邊感：用雙層圓＋微縮 */
+      outline: 5px solid rgba(158, 201, 232, 0.55);
+      outline-offset: 3px;
       z-index: 2;
-      transition: box-shadow 160ms ease, filter 160ms ease;
+      transition: filter 160ms ease, transform 120ms ease, outline-color 160ms ease;
     }
-    .asteroid.red {
-      background:
-        radial-gradient(circle at 30% 28%, rgba(255,255,255,0.16), transparent 42%),
-        linear-gradient(145deg, #f87171, #b91c1c 55%, #7f1d1d);
-      border-color: rgba(254, 202, 202, 0.55);
-      box-shadow: 0 0 24px rgba(248, 113, 113, 0.45);
+    .bubble:active { transform: scale(0.96); }
+    .bubble.correct {
+      outline-color: #2dd4bf;
+      filter: brightness(1.15) saturate(1.2);
     }
-    .asteroid.bpmf {
-      font-family: var(--font-bpmf);
-      font-weight: 400;
-      font-size: clamp(1.45rem, 5vw, 1.9rem);
-      line-height: 1.85;
+    .bubble.wrong {
+      outline-color: #f87171;
+      filter: brightness(0.9) saturate(1.3);
     }
-    .asteroid.hit {
-      filter: brightness(1.4);
-      box-shadow: 0 0 40px rgba(45, 212, 191, 0.7);
+    .bubble.gone {
+      opacity: 0;
+      transform: scale(0.2);
+      pointer-events: none;
+      transition: opacity 280ms ease, transform 280ms ease;
     }
-    .planet {
+
+    .beam {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #5eead4, #f0fdfa);
+      box-shadow: 0 0 12px rgba(45, 212, 191, 0.8);
+      transform-origin: left center;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .beam.show { opacity: 1; }
+
+    .cannon-wrap {
       position: absolute;
       left: 50%;
-      bottom: -18%;
+      bottom: max(0.4rem, env(safe-area-inset-bottom));
       transform: translateX(-50%);
-      width: min(140vw, 720px);
-      height: 38%;
+      z-index: 4;
+      display: grid;
+      justify-items: center;
+      gap: 0.35rem;
+      pointer-events: none;
+    }
+    .cannon {
+      width: 78px;
+      height: 78px;
       border-radius: 50%;
       background:
-        radial-gradient(circle at 40% 30%, #5eead4, transparent 35%),
-        radial-gradient(circle at 55% 45%, #0f766e, #064e3b 70%);
-      box-shadow: 0 -8px 40px rgba(45, 212, 191, 0.25);
-      pointer-events: none;
-      z-index: 1;
-    }
-    .controls {
-      position: relative;
-      z-index: 4;
-      padding: 0.55rem 0.75rem max(0.7rem, env(safe-area-inset-bottom));
-      background: linear-gradient(0deg, rgba(11, 18, 32, 0.96) 60%, transparent);
-    }
-    .choices {
+        radial-gradient(circle at 35% 30%, #5eead4, transparent 40%),
+        radial-gradient(circle at 50% 55%, #14b8a6, #0f766e 72%);
+      border: 4px solid rgba(204, 251, 241, 0.55);
+      box-shadow:
+        0 10px 28px rgba(15, 118, 110, 0.45),
+        inset 0 -8px 16px rgba(4, 47, 46, 0.35);
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.5rem;
-      margin-bottom: 0.55rem;
+      place-items: center;
+      position: relative;
     }
-    .choice {
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 0.7rem 0.55rem;
-      background: rgba(15, 23, 42, 0.88);
-      color: var(--ink);
-      font-family: var(--font-bpmf);
-      font-size: clamp(1.15rem, 4vw, 1.45rem);
-      font-weight: 400;
-      line-height: 1.75;
-      cursor: pointer;
-      min-height: 3.2rem;
+    .cannon::before {
+      content: "";
+      position: absolute;
+      top: -14px;
+      width: 18px;
+      height: 22px;
+      border-radius: 8px 8px 4px 4px;
+      background: linear-gradient(180deg, #99f6e4, #0d9488);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25);
     }
-    .choice:hover:not(:disabled) { border-color: var(--accent); }
-    .choice.correct-flash {
-      border-color: var(--accent);
-      background: rgba(45, 212, 191, 0.22);
+    .cannon-core {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #0f172a;
+      color: #f8fafc;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-zhuyin);
+      font-size: 1.15rem;
+      line-height: 1;
     }
-    .choice.wrong-flash {
-      border-color: var(--danger);
-      background: rgba(248, 113, 113, 0.18);
-    }
-    .type-row {
-      display: flex;
-      gap: 0.45rem;
-    }
-    .type-row input {
-      flex: 1;
-      min-width: 0;
-      padding: 0.7rem 0.85rem;
-      border-radius: 12px;
-      border: 1px solid var(--line);
-      background: rgba(15, 23, 42, 0.9);
-      color: var(--ink);
-    }
-    .type-row .btn { white-space: nowrap; padding-inline: 1rem; }
 
-    /* —— 覆層 —— */
+    .hud-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: max(0.35rem, env(safe-area-inset-bottom));
+      z-index: 5;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 0 0.75rem;
+      pointer-events: none;
+    }
+    .hud-bottom > * { pointer-events: auto; }
+    .hud-panel {
+      min-width: 4.5rem;
+      padding: 0.35rem 0.55rem;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--line);
+      font-size: 0.82rem;
+      font-weight: 800;
+      line-height: 1.35;
+    }
+    .combo-bar {
+      display: flex;
+      gap: 3px;
+      margin-top: 0.25rem;
+    }
+    .combo-bar i {
+      width: 10px;
+      height: 8px;
+      border-radius: 2px;
+      background: rgba(148, 163, 184, 0.35);
+    }
+    .combo-bar i.on { background: #a78bfa; }
+    .quit-btn {
+      pointer-events: auto;
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--ink-dim);
+      border-radius: 999px;
+      padding: 0.35rem 0.7rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      position: absolute;
+      top: max(0.45rem, env(safe-area-inset-top));
+      right: 0.65rem;
+      z-index: 6;
+    }
+
     .overlay {
       position: absolute;
       inset: 0;
-      z-index: 10;
+      z-index: 20;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -308,76 +403,41 @@
       background: rgba(15, 23, 42, 0.95);
       text-align: center;
     }
-    .overlay-card h2 {
-      margin: 0 0 0.5rem;
-      font-size: 1.35rem;
-    }
+    .overlay-card h2 { margin: 0 0 0.5rem; font-size: 1.35rem; }
     .overlay-card p {
       margin: 0 0 0.85rem;
       color: var(--ink-dim);
       line-height: 1.5;
     }
-    .answer-reveal {
-      margin: 0 0 1rem;
-      font-family: var(--font-bpmf);
-      font-size: clamp(1.6rem, 6vw, 2.2rem);
-      line-height: 1.85;
-      color: var(--accent);
-    }
     .overlay-actions { display: grid; gap: 0.5rem; }
-    .red-banner {
-      position: absolute;
-      top: max(3.2rem, calc(env(safe-area-inset-top) + 2.6rem));
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 6;
-      padding: 0.45rem 0.9rem;
-      border-radius: 999px;
-      background: rgba(185, 28, 28, 0.92);
-      color: #fff;
-      font-weight: 800;
-      font-size: 0.9rem;
-      letter-spacing: 0.04em;
-      animation: pulse 1s ease infinite;
-    }
-    .red-banner[hidden] { display: none !important; }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.7; }
-    }
-    @media (max-width: 420px) {
-      .choices { grid-template-columns: 1fr; }
-    }
   </style>
 </head>
 <body>
   <section id="setup" class="screen">
     <div class="setup-card">
       <h1 class="brand">語詞射擊</h1>
-      <p class="brand-sub">像 Quizlet Gravity：隕石帶著題目落下，答對就擊落。語詞直接來自語詞庫，注音用字型顯示，不必再上傳圖卡。</p>
+      <p class="brand-sub">像 Quizlet Blast：下方大炮、四顆語詞球一直飄移。簡易聽音選詞；進階看注音選詞。不論對錯，點選後都會朗讀該語詞。</p>
       <p id="poolStat" class="pool-stat">讀取語詞庫中…</p>
       <div class="field">
-        <label for="promptMode">題目顯示</label>
-        <select id="promptMode">
-          <option value="def">解釋 → 選語詞</option>
-          <option value="en">英文解釋 → 選語詞</option>
-          <option value="term">語詞 → 選解釋</option>
-          <option value="listen">聽音 → 選語詞</option>
+        <label for="playMode">玩法</label>
+        <select id="playMode">
+          <option value="listen">簡易：聽音 → 點選語詞</option>
+          <option value="zhuyin">進階：看注音 → 點選語詞</option>
         </select>
       </div>
       <div class="field">
-        <label for="difficulty">難度（落下速度）</label>
-        <select id="difficulty">
-          <option value="easy">簡單</option>
-          <option value="medium" selected>中等</option>
-          <option value="hard">困難</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="speakLang">朗讀語言（聽音模式／美佳）</label>
+        <label for="speakLang">朗讀語言</label>
         <select id="speakLang">
           <option value="zh">中文（美佳）</option>
           <option value="yue">廣東話</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="goalCount">本局題數</label>
+        <select id="goalCount">
+          <option value="20">20</option>
+          <option value="30">30</option>
+          <option value="50" selected>50</option>
         </select>
       </div>
       <div class="setup-actions">
@@ -389,42 +449,40 @@
   </section>
 
   <section id="play" class="screen" hidden>
-    <div class="hud">
-      <div class="hud-meta">
-        <span class="chip" id="levelChip">關卡 1</span>
-        <span class="chip" id="scoreChip">分數 0</span>
-        <span class="chip" id="batchChip">本關 0 / 7</span>
+    <button type="button" class="quit-btn" id="quitBtn">結束</button>
+    <div class="top-bar">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="prompt-wrap">
+        <button type="button" class="prompt-btn" id="promptBtn" title="再聽一次" hidden>👄</button>
+        <div class="prompt-zhuyin" id="promptZhuyin" hidden></div>
+        <div class="round-num" id="roundNum">0</div>
       </div>
-      <button type="button" class="btn btn-ghost" id="quitBtn" style="padding:0.4rem 0.8rem;font-size:0.85rem;">結束</button>
-    </div>
-    <div id="redBanner" class="red-banner" hidden>紅色隕石！答錯會結束遊戲</div>
-    <div class="sky" id="sky">
-      <div class="stars" aria-hidden="true"></div>
-      <div id="asteroid" class="asteroid" hidden></div>
-      <div class="planet" aria-hidden="true"></div>
-    </div>
-    <div class="controls">
-      <div id="choices" class="choices"></div>
-      <form class="type-row" id="typeForm" autocomplete="off">
-        <input id="answerInput" type="text" enterkeyhint="done" placeholder="或用鍵盤輸入答案…" />
-        <button type="submit" class="btn btn-primary">發射</button>
-      </form>
     </div>
 
-    <div id="missOverlay" class="overlay" hidden>
-      <div class="overlay-card">
-        <h2>答錯了</h2>
-        <p>正確答案是：</p>
-        <div id="missAnswer" class="answer-reveal"></div>
-        <div class="overlay-actions">
-          <button type="button" class="btn btn-primary" id="missContinueBtn">記住了，繼續</button>
+    <div class="arena" id="arena">
+      <div class="stars" aria-hidden="true"></div>
+      <div class="beam" id="beam"></div>
+      <div class="cannon-wrap">
+        <div class="cannon" aria-hidden="true">
+          <span class="cannon-core" id="cannonCore">ㄜ</span>
         </div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="hud-panel">
+        <div id="levelLabel">1</div>
+        <div id="scoreLabel">0/50</div>
+      </div>
+      <div class="hud-panel" style="text-align:right;">
+        <div>連擊</div>
+        <div class="combo-bar" id="comboBar" aria-hidden="true"></div>
       </div>
     </div>
 
     <div id="overOverlay" class="overlay" hidden>
       <div class="overlay-card">
-        <h2 id="overTitle">遊戲結束</h2>
+        <h2 id="overTitle">本局結束</h2>
         <p id="overMsg"></p>
         <div class="overlay-actions">
           <button type="button" class="btn btn-primary" id="againBtn">再玩一次</button>
@@ -437,39 +495,29 @@
   <script>
     const STORAGE_KEY = "wordpuzzle-term-pool";
     const SPEAK_LANG_KEY = "wordpuzzle-speak-lang";
-    const BANK_SHEET_ID = "12tOoECKZELXUdhrJzTQP3h0DgDmS4oM80DdIvIGLpGM";
-    const BANK_GID = "257311027";
-    const BATCH_SIZE = 7;
-
-    const SPEED = {
-      easy: { start: 18, step: 1.2 },
-      medium: { start: 26, step: 2.2 },
-      hard: { start: 38, step: 3.2 },
-    };
+    const BUBBLE_COUNT = 4;
 
     const els = {
       setup: document.getElementById("setup"),
       play: document.getElementById("play"),
       poolStat: document.getElementById("poolStat"),
-      promptMode: document.getElementById("promptMode"),
-      difficulty: document.getElementById("difficulty"),
+      playMode: document.getElementById("playMode"),
       speakLang: document.getElementById("speakLang"),
+      goalCount: document.getElementById("goalCount"),
       startBtn: document.getElementById("startBtn"),
       backPoolBtn: document.getElementById("backPoolBtn"),
       setupStatus: document.getElementById("setupStatus"),
-      levelChip: document.getElementById("levelChip"),
-      scoreChip: document.getElementById("scoreChip"),
-      batchChip: document.getElementById("batchChip"),
       quitBtn: document.getElementById("quitBtn"),
-      redBanner: document.getElementById("redBanner"),
-      sky: document.getElementById("sky"),
-      asteroid: document.getElementById("asteroid"),
-      choices: document.getElementById("choices"),
-      typeForm: document.getElementById("typeForm"),
-      answerInput: document.getElementById("answerInput"),
-      missOverlay: document.getElementById("missOverlay"),
-      missAnswer: document.getElementById("missAnswer"),
-      missContinueBtn: document.getElementById("missContinueBtn"),
+      progressFill: document.getElementById("progressFill"),
+      promptBtn: document.getElementById("promptBtn"),
+      promptZhuyin: document.getElementById("promptZhuyin"),
+      roundNum: document.getElementById("roundNum"),
+      arena: document.getElementById("arena"),
+      beam: document.getElementById("beam"),
+      cannonCore: document.getElementById("cannonCore"),
+      levelLabel: document.getElementById("levelLabel"),
+      scoreLabel: document.getElementById("scoreLabel"),
+      comboBar: document.getElementById("comboBar"),
       overOverlay: document.getElementById("overOverlay"),
       overTitle: document.getElementById("overTitle"),
       overMsg: document.getElementById("overMsg"),
@@ -477,30 +525,19 @@
       overPoolBtn: document.getElementById("overPoolBtn"),
     };
 
-    /** @type {{ term: string, def: string, en: string }[]} */
-    let allCards = [];
-    /** @type {{ term: string, def: string, en: string }[]} */
-    let deck = [];
-    let level = 1;
+    /** @type {string[]} */
+    let poolTerms = [];
+    let playMode = "listen";
+    let speakLangMode = "zh";
+    let goal = 50;
     let score = 0;
-    let batchDone = 0;
-    let missedKeys = new Set();
-    let queue = [];
-    let current = null;
-    let falling = false;
+    let combo = 0;
     let locked = false;
+    let currentCorrect = "";
+    /** @type {{ el: HTMLButtonElement, term: string, x: number, y: number, vx: number, vy: number, size: number }[]} */
+    let bubbles = [];
     let raf = 0;
-    let fallY = -12;
-    let fallSpeed = 26;
-    let promptMode = "def";
-    let speakLangMode = "zh"; // zh | yue
-
-    try {
-      const saved = localStorage.getItem(SPEAK_LANG_KEY);
-      if (saved === "zh" || saved === "yue") speakLangMode = saved;
-      else if (saved === "both" || saved === "zh_en") speakLangMode = "zh";
-    } catch (e) {}
-    if (els.speakLang) els.speakLang.value = speakLangMode;
+    let lastTs = 0;
 
     function plainTerm(term) {
       return String(term || "")
@@ -515,73 +552,19 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(parsed)) return [];
-        return parsed.filter(Boolean);
+        const out = [];
+        const seen = new Set();
+        for (const t of parsed) {
+          if (!t) continue;
+          const k = plainTerm(t);
+          if (!k || seen.has(k)) continue;
+          seen.add(k);
+          out.push(String(t));
+        }
+        return out;
       } catch (e) {
         return [];
       }
-    }
-
-    function parseCsv(text) {
-      const rows = [];
-      let row = [];
-      let cell = "";
-      let inQuotes = false;
-      for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        const next = text[i + 1];
-        if (inQuotes) {
-          if (ch === '"' && next === '"') {
-            cell += '"';
-            i++;
-          } else if (ch === '"') {
-            inQuotes = false;
-          } else {
-            cell += ch;
-          }
-          continue;
-        }
-        if (ch === '"') inQuotes = true;
-        else if (ch === ",") {
-          row.push(cell);
-          cell = "";
-        } else if (ch === "\n") {
-          row.push(cell);
-          rows.push(row);
-          row = [];
-          cell = "";
-        } else if (ch !== "\r") {
-          cell += ch;
-        }
-      }
-      if (cell.length || row.length) {
-        row.push(cell);
-        rows.push(row);
-      }
-      return rows;
-    }
-
-    function gvizCsvUrl(tq) {
-      const base =
-        `https://docs.google.com/spreadsheets/d/${BANK_SHEET_ID}/gviz/tq?tqx=out:csv&gid=${BANK_GID}`;
-      return tq ? `${base}&tq=${encodeURIComponent(tq)}` : base;
-    }
-
-    async function loadBankABC() {
-      const res = await fetch(gvizCsvUrl("select A,B,C"), { cache: "no-store" });
-      if (!res.ok) throw new Error(`讀取造句庫失敗 HTTP ${res.status}`);
-      const rows = parseCsv(await res.text());
-      const map = new Map();
-      for (const r of rows) {
-        const term = String((r && r[0]) || "").trim();
-        const key = plainTerm(term);
-        if (!key || key === "語詞") continue;
-        map.set(key, {
-          term,
-          def: String((r && r[1]) || "").trim(),
-          en: String((r && r[2]) || "").trim(),
-        });
-      }
-      return map;
     }
 
     function shuffle(arr) {
@@ -593,27 +576,7 @@
       return a;
     }
 
-    function cardKey(card) {
-      return plainTerm(card.term);
-    }
-
-    function promptOf(card) {
-      if (promptMode === "en") return card.en || card.def || "";
-      if (promptMode === "term") return card.term;
-      if (promptMode === "listen") return "🔊 聽音選詞";
-      return card.def || card.en || "";
-    }
-
-    function answerOf(card) {
-      if (promptMode === "term") return card.def || card.en || plainTerm(card.term);
-      return card.term;
-    }
-
-    function answerIsBpmf() {
-      return promptMode !== "term";
-    }
-
-    /** 與聽寫語詞相同：中文優先美佳 Meijia */
+    /* —— 語音（同聽寫語詞：美佳／廣東話） —— */
     function voiceNameHas(v, ...needles) {
       const n = ((v && v.name) || "").toLowerCase();
       return needles.some((x) => n.includes(String(x).toLowerCase()));
@@ -629,7 +592,6 @@
       }
       return voices.find((v) => (v.lang || "").toLowerCase().startsWith("zh")) || voices[0];
     }
-    /** 廣東話：Sinji信佳 → Szeto → Google 廣東話 → zh-HK/yue */
     function pickVoiceYue() {
       if (!("speechSynthesis" in window)) return null;
       const voices = window.speechSynthesis.getVoices();
@@ -658,351 +620,355 @@
         const l = (x.lang || "").toLowerCase();
         return l.startsWith("yue") || l === "zh-hk" || l.includes("yue") || l === "zh-yue";
       });
-      if (yueLang.length) return yueLang[0];
-      return null;
+      return yueLang[0] || null;
     }
     function warmVoices() {
       if (!("speechSynthesis" in window)) return;
       try {
         window.speechSynthesis.getVoices();
-        window.speechSynthesis.onvoiceschanged = () => {
-          window.speechSynthesis.getVoices();
-        };
+        window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
       } catch (e) {}
     }
     warmVoices();
 
     function speakTerm(term) {
-      try {
-        if (!("speechSynthesis" in window)) return;
-        const t = plainTerm(term);
-        if (!t) return;
-        window.speechSynthesis.cancel();
-        const useYue = speakLangMode === "yue";
-        const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
-        const u = new SpeechSynthesisUtterance(t);
-        u.lang = useYue ? "zh-HK" : "zh-TW";
-        u.rate = 0.85;
-        if (voice) u.voice = voice;
-        window.speechSynthesis.speak(u);
-      } catch (e) {}
-    }
-
-    function buildChoices(correctCard) {
-      const correct = answerOf(correctCard);
-      const correctPlain = plainTerm(correct);
-      let pool;
-      if (promptMode === "term") {
-        pool = deck
-          .map((c) => c.def || c.en)
-          .filter((t) => t && plainTerm(t) !== correctPlain);
-      } else {
-        pool = deck
-          .map((c) => c.term)
-          .filter((t) => plainTerm(t) !== correctPlain);
-      }
-      const distractors = shuffle(pool).slice(0, 3);
-      while (distractors.length < 3 && pool.length) {
-        distractors.push(pool[distractors.length % pool.length]);
-      }
-      // 語詞不足時用重複 distractor 也無妨；至少保證有正確答案
-      const opts = shuffle([correct, ...distractors].filter(Boolean));
-      const uniq = [];
-      const seen = new Set();
-      for (const o of opts) {
-        const k = plainTerm(o);
-        if (!k || seen.has(k)) continue;
-        seen.add(k);
-        uniq.push(o);
-      }
-      if (!seen.has(correctPlain)) uniq.unshift(correct);
-      return uniq.slice(0, 4);
-    }
-
-    function updateHud() {
-      els.levelChip.textContent = `關卡 ${level}`;
-      els.scoreChip.textContent = `分數 ${score}`;
-      els.batchChip.textContent = `本關 ${batchDone} / ${BATCH_SIZE}`;
-    }
-
-    function setFalling(on) {
-      falling = on;
-      if (!on && raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
-    }
-
-    function stopFallLoop() {
-      setFalling(false);
-    }
-
-    function asteroidHitBottom() {
-      stopFallLoop();
-      handleMiss(true);
-    }
-
-    function tickFall(ts) {
-      if (!falling || !current) return;
-      if (!tickFall.last) tickFall.last = ts;
-      const dt = Math.min(48, ts - tickFall.last) / 1000;
-      tickFall.last = ts;
-      fallY += fallSpeed * dt;
-      els.asteroid.style.top = fallY + "%";
-      if (fallY >= 72) {
-        asteroidHitBottom();
-        return;
-      }
-      raf = requestAnimationFrame(tickFall);
-    }
-
-    function startFall() {
-      fallY = -14;
-      els.asteroid.style.top = fallY + "%";
-      els.asteroid.hidden = false;
-      tickFall.last = 0;
-      setFalling(true);
-      raf = requestAnimationFrame(tickFall);
-    }
-
-    function renderChoices(card) {
-      const opts = buildChoices(card);
-      els.choices.innerHTML = "";
-      opts.forEach((text) => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "choice";
-        if (answerIsBpmf()) {
-          btn.style.fontFamily = "var(--font-bpmf)";
-        } else {
-          btn.style.fontFamily = "var(--font-sans)";
-          btn.style.fontSize = "0.98rem";
-          btn.style.lineHeight = "1.4";
+      return new Promise((resolve) => {
+        try {
+          if (!("speechSynthesis" in window)) {
+            resolve();
+            return;
+          }
+          const t = plainTerm(term);
+          if (!t) {
+            resolve();
+            return;
+          }
+          window.speechSynthesis.cancel();
+          const useYue = speakLangMode === "yue";
+          const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
+          const u = new SpeechSynthesisUtterance(t);
+          u.lang = useYue ? "zh-HK" : "zh-TW";
+          u.rate = 0.85;
+          if (voice) u.voice = voice;
+          u.onend = () => resolve();
+          u.onerror = () => resolve();
+          window.speechSynthesis.speak(u);
+        } catch (e) {
+          resolve();
         }
-        btn.textContent = text;
-        btn.addEventListener("click", () => tryAnswer(text, btn));
-        els.choices.appendChild(btn);
       });
     }
 
-    function spawnNext() {
-      locked = false;
-      els.missOverlay.hidden = true;
-      els.overOverlay.hidden = true;
-      els.answerInput.value = "";
-      els.asteroid.classList.remove("hit", "red", "bpmf");
-
-      if (!queue.length) {
-        // 新一批：先出未錯過的，再夾帶曾錯過的紅隕石
-        const fresh = shuffle(deck);
-        const reds = shuffle(
-          deck.filter((c) => missedKeys.has(cardKey(c)))
-        );
-        queue = fresh.slice(0, BATCH_SIZE);
-        // 把紅的插進本批（不超過批次）
-        for (const r of reds) {
-          if (queue.length >= BATCH_SIZE + 2) break;
-          if (!queue.some((c) => cardKey(c) === cardKey(r))) queue.push(r);
-        }
-        queue = shuffle(queue);
-        batchDone = 0;
+    function updateHud() {
+      const pct = goal ? Math.min(100, (score / goal) * 100) : 0;
+      els.progressFill.style.width = pct + "%";
+      els.roundNum.textContent = String(Math.min(score, goal));
+      els.levelLabel.textContent = String(1 + Math.floor(score / 10));
+      els.scoreLabel.textContent = `${score}/${goal}`;
+      els.comboBar.innerHTML = "";
+      for (let i = 0; i < 5; i++) {
+        const d = document.createElement("i");
+        if (i < Math.min(5, combo)) d.classList.add("on");
+        els.comboBar.appendChild(d);
       }
+    }
 
-      current = queue.shift();
-      if (!current) {
-        endGame(false, "題庫用完了");
+    function clearBubbles() {
+      bubbles.forEach((b) => b.el.remove());
+      bubbles = [];
+    }
+
+    function arenaSize() {
+      const r = els.arena.getBoundingClientRect();
+      return { w: r.width, h: r.height };
+    }
+
+    function bubbleSizeFor(term) {
+      const n = [...plainTerm(term)].length;
+      if (n <= 1) return Math.min(132, Math.max(100, els.arena.clientWidth * 0.22));
+      if (n === 2) return Math.min(148, Math.max(112, els.arena.clientWidth * 0.26));
+      return Math.min(168, Math.max(124, els.arena.clientWidth * 0.3));
+    }
+
+    function placeWithoutOverlap(size, existing) {
+      const { w, h } = arenaSize();
+      const margin = 8;
+      const topPad = 8;
+      const bottomPad = 110; // 留給大炮
+      for (let tryN = 0; tryN < 40; tryN++) {
+        const x = margin + Math.random() * Math.max(10, w - size - margin * 2);
+        const y = topPad + Math.random() * Math.max(10, h - size - bottomPad - topPad);
+        const ok = existing.every((e) => {
+          const dx = e.x + e.size / 2 - (x + size / 2);
+          const dy = e.y + e.size / 2 - (y + size / 2);
+          const minD = (e.size + size) * 0.55;
+          return dx * dx + dy * dy >= minD * minD;
+        });
+        if (ok) return { x, y };
+      }
+      return {
+        x: margin + Math.random() * Math.max(10, w - size - margin * 2),
+        y: topPad + Math.random() * Math.max(10, h - size - bottomPad - topPad),
+      };
+    }
+
+    function stopDrift() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      lastTs = 0;
+    }
+
+    function startDrift() {
+      stopDrift();
+      const step = (ts) => {
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        const { w, h } = arenaSize();
+        const bottomPad = 100;
+        for (const b of bubbles) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          if (b.x < 4) {
+            b.x = 4;
+            b.vx = Math.abs(b.vx);
+          } else if (b.x + b.size > w - 4) {
+            b.x = w - 4 - b.size;
+            b.vx = -Math.abs(b.vx);
+          }
+          if (b.y < 4) {
+            b.y = 4;
+            b.vy = Math.abs(b.vy);
+          } else if (b.y + b.size > h - bottomPad) {
+            b.y = h - bottomPad - b.size;
+            b.vy = -Math.abs(b.vy);
+          }
+          // 輕微隨機擾動，看起來更自然
+          if (Math.random() < 0.02) {
+            b.vx += (Math.random() - 0.5) * 12;
+            b.vy += (Math.random() - 0.5) * 12;
+            const sp = Math.hypot(b.vx, b.vy) || 1;
+            const maxSp = 55;
+            if (sp > maxSp) {
+              b.vx = (b.vx / sp) * maxSp;
+              b.vy = (b.vy / sp) * maxSp;
+            }
+          }
+          b.el.style.left = b.x + "px";
+          b.el.style.top = b.y + "px";
+        }
+        // 球之間輕推
+        for (let i = 0; i < bubbles.length; i++) {
+          for (let j = i + 1; j < bubbles.length; j++) {
+            const a = bubbles[i];
+            const b = bubbles[j];
+            const dx = b.x + b.size / 2 - (a.x + a.size / 2);
+            const dy = b.y + b.size / 2 - (a.y + a.size / 2);
+            const dist = Math.hypot(dx, dy) || 1;
+            const minD = (a.size + b.size) * 0.52;
+            if (dist < minD) {
+              const push = ((minD - dist) / dist) * 0.5;
+              a.x -= dx * push * 0.5;
+              a.y -= dy * push * 0.5;
+              b.x += dx * push * 0.5;
+              b.y += dy * push * 0.5;
+              a.vx -= dx * 0.15;
+              a.vy -= dy * 0.15;
+              b.vx += dx * 0.15;
+              b.vy += dy * 0.15;
+            }
+          }
+        }
+        raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+
+    function fireBeamTo(bubbleEl) {
+      const arenaRect = els.arena.getBoundingClientRect();
+      const cannonRect = els.cannonCore.getBoundingClientRect();
+      const bubRect = bubbleEl.getBoundingClientRect();
+      const x0 = cannonRect.left + cannonRect.width / 2 - arenaRect.left;
+      const y0 = cannonRect.top + cannonRect.height / 2 - arenaRect.top;
+      const x1 = bubRect.left + bubRect.width / 2 - arenaRect.left;
+      const y1 = bubRect.top + bubRect.height / 2 - arenaRect.top;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+      els.beam.style.left = x0 + "px";
+      els.beam.style.top = y0 + "px";
+      els.beam.style.width = len + "px";
+      els.beam.style.transform = `rotate(${ang}deg)`;
+      els.beam.classList.add("show");
+      setTimeout(() => els.beam.classList.remove("show"), 180);
+    }
+
+    function pickRoundTerms() {
+      if (poolTerms.length < 2) return null;
+      const shuffled = shuffle(poolTerms);
+      const correct = shuffled[0];
+      const distractors = shuffled
+        .slice(1)
+        .filter((t) => plainTerm(t) !== plainTerm(correct))
+        .slice(0, BUBBLE_COUNT - 1);
+      // 不足 4 個時重複填，仍保證有正確答案
+      while (distractors.length < BUBBLE_COUNT - 1 && shuffled.length > 1) {
+        distractors.push(shuffled[1 + (distractors.length % (shuffled.length - 1))]);
+      }
+      const terms = shuffle([correct, ...distractors].slice(0, BUBBLE_COUNT));
+      return { correct, terms };
+    }
+
+    function spawnRound() {
+      locked = false;
+      clearBubbles();
+      const picked = pickRoundTerms();
+      if (!picked) {
+        endGame("語詞不足，無法繼續。");
         return;
       }
+      currentCorrect = picked.correct;
 
-      const isRed = missedKeys.has(cardKey(current));
-      els.redBanner.hidden = !isRed;
-      if (isRed) els.asteroid.classList.add("red");
-
-      const prompt = promptOf(current);
-      els.asteroid.textContent = prompt || "（無題目）";
-      if (promptMode === "term") els.asteroid.classList.add("bpmf");
-
-      renderChoices(current);
-      updateHud();
-
-      if (promptMode === "listen") {
-        speakTerm(current.term);
+      if (playMode === "listen") {
+        els.promptBtn.hidden = false;
+        els.promptZhuyin.hidden = true;
+        els.cannonCore.textContent = "🔊";
+        speakTerm(currentCorrect);
+      } else {
+        els.promptBtn.hidden = true;
+        els.promptZhuyin.hidden = false;
+        els.promptZhuyin.textContent = currentCorrect;
+        els.cannonCore.textContent = "ㄜ";
       }
 
-      const cfg = SPEED[els.difficulty.value] || SPEED.medium;
-      fallSpeed = cfg.start + (level - 1) * cfg.step;
-      startFall();
-      els.answerInput.focus({ preventScroll: true });
+      const placed = [];
+      for (const term of picked.terms) {
+        const size = bubbleSizeFor(term);
+        const pos = placeWithoutOverlap(size, placed);
+        const speed = 28 + Math.random() * 28;
+        const ang = Math.random() * Math.PI * 2;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bubble";
+        btn.style.setProperty("--size", size + "px");
+        btn.style.left = pos.x + "px";
+        btn.style.top = pos.y + "px";
+        btn.textContent = term;
+        btn.setAttribute("aria-label", plainTerm(term));
+        const item = {
+          el: btn,
+          term,
+          x: pos.x,
+          y: pos.y,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          size,
+        };
+        placed.push(item);
+        btn.addEventListener("click", () => onPick(item));
+        els.arena.appendChild(btn);
+        bubbles.push(item);
+      }
+      updateHud();
+      startDrift();
     }
 
-    function normalizeAnswer(s) {
-      return plainTerm(s).replace(/\s+/g, "");
-    }
+    async function onPick(item) {
+      if (locked) return;
+      locked = true;
+      fireBeamTo(item.el);
+      const ok = plainTerm(item.term) === plainTerm(currentCorrect);
 
-    function answersMatch(given, expected) {
-      return normalizeAnswer(given) === normalizeAnswer(expected);
-    }
+      // 無論對錯都朗讀「點到的語詞」
+      const spoken = speakTerm(item.term);
 
-    function tryAnswer(given, btn) {
-      if (locked || !current || !falling) return;
-      const expected = answerOf(current);
-      if (answersMatch(given, expected)) {
-        locked = true;
-        stopFallLoop();
-        els.asteroid.classList.add("hit");
-        if (btn) btn.classList.add("correct-flash");
-        score += 10 + level * 2;
-        batchDone += 1;
+      if (ok) {
+        item.el.classList.add("correct");
+        combo += 1;
+        score += 1;
         updateHud();
-        setTimeout(() => {
-          if (batchDone >= BATCH_SIZE) {
-            level += 1;
-            batchDone = 0;
-            updateHud();
-          }
-          spawnNext();
-        }, 320);
-      } else {
-        if (btn) {
-          btn.classList.add("wrong-flash");
-          setTimeout(() => btn.classList.remove("wrong-flash"), 350);
-        }
-        const isRed = missedKeys.has(cardKey(current));
-        if (isRed) {
-          stopFallLoop();
-          endGame(true, `紅色隕石答錯了。本局分數 ${score}，關卡 ${level}`);
+        await spoken;
+        item.el.classList.add("gone");
+        await new Promise((r) => setTimeout(r, 220));
+        if (score >= goal) {
+          endGame(`完成！分數 ${score}/${goal}，最高連擊 ${combo}`);
           return;
         }
-        // 一般錯：當成 miss，記住後繼續
-        stopFallLoop();
-        handleMiss(false);
+        spawnRound();
+      } else {
+        item.el.classList.add("wrong");
+        combo = 0;
+        updateHud();
+        await spoken;
+        // 再補唸正確答案一次，方便對照
+        await speakTerm(currentCorrect);
+        await new Promise((r) => setTimeout(r, 180));
+        spawnRound();
       }
     }
 
-    function handleMiss(fromFall) {
-      if (!current) return;
+    function endGame(msg) {
       locked = true;
-      const key = cardKey(current);
-      missedKeys.add(key);
-      const ans = answerOf(current);
-      els.missAnswer.textContent = ans;
-      els.missAnswer.style.fontFamily = answerIsBpmf()
-        ? "var(--font-bpmf)"
-        : "var(--font-sans)";
-      els.missOverlay.hidden = false;
-      els.redBanner.hidden = true;
-      // 錯題稍後再出現
-      queue.push(current);
-      updateHud();
-    }
-
-    function endGame(isFail, msg) {
-      locked = true;
-      stopFallLoop();
-      els.redBanner.hidden = true;
-      els.missOverlay.hidden = true;
-      els.overTitle.textContent = isFail ? "遊戲結束" : "本局完成";
-      els.overMsg.textContent = msg || `分數 ${score} · 關卡 ${level}`;
+      stopDrift();
+      try {
+        window.speechSynthesis && window.speechSynthesis.cancel();
+      } catch (e) {}
+      els.overTitle.textContent = score >= goal ? "通關！" : "本局結束";
+      els.overMsg.textContent = msg || `分數 ${score}/${goal}`;
       els.overOverlay.hidden = false;
     }
 
     function showPlay() {
       els.setup.hidden = true;
       els.play.hidden = false;
+      els.overOverlay.hidden = true;
     }
-
     function showSetup() {
-      stopFallLoop();
+      stopDrift();
+      clearBubbles();
       els.play.hidden = true;
       els.setup.hidden = false;
-      els.missOverlay.hidden = true;
       els.overOverlay.hidden = true;
-      els.asteroid.hidden = true;
-    }
-
-    function filterDeckForMode(mode) {
-      if (mode === "listen") return allCards.slice();
-      if (mode === "en") return allCards.filter((c) => c.en || c.def);
-      if (mode === "term") return allCards.filter((c) => c.def || c.en);
-      return allCards.filter((c) => c.def || c.en);
     }
 
     function startGame() {
-      promptMode = els.promptMode.value;
-      speakLangMode = els.speakLang && els.speakLang.value === "yue" ? "yue" : "zh";
+      if (poolTerms.length < 2) {
+        els.setupStatus.textContent = "至少需要 2 個語詞。請先在猜字拼圖加入語詞庫。";
+        return;
+      }
+      playMode = els.playMode.value === "zhuyin" ? "zhuyin" : "listen";
+      speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
+      goal = parseInt(els.goalCount.value, 10) || 50;
       try {
         localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
       } catch (e) {}
-      deck = filterDeckForMode(promptMode);
-      if (deck.length < 2) {
-        els.setupStatus.textContent =
-          promptMode === "listen"
-            ? "至少需要 2 個語詞。"
-            : "此模式至少需要 2 個「有解釋／英文」的語詞；可改用「聽音 → 選語詞」。";
-        return;
-      }
-      level = 1;
       score = 0;
-      batchDone = 0;
-      missedKeys = new Set();
-      queue = [];
-      current = null;
+      combo = 0;
       showPlay();
       updateHud();
-      spawnNext();
+      // 等 layout 後再放球
+      requestAnimationFrame(() => spawnRound());
     }
 
-    async function prepareDeck() {
-      const pool = loadPoolTerms();
-      if (!pool.length) {
+    function preparePool() {
+      poolTerms = loadPoolTerms();
+      if (!poolTerms.length) {
         els.poolStat.innerHTML =
           "語詞庫是空的。請先在猜字拼圖的「常用語詞」點選語詞加入語詞庫。";
         els.startBtn.disabled = true;
         return;
       }
-      els.poolStat.innerHTML = `語詞庫有 <strong>${pool.length}</strong> 個語詞，正在對上造句庫解釋…`;
-      els.setupStatus.textContent = "";
-      let bank = new Map();
-      try {
-        bank = await loadBankABC();
-      } catch (e) {
-        console.error(e);
-        els.setupStatus.textContent =
-          "造句庫讀取失敗，仍可用「聽音 → 選語詞」模式。";
-      }
-
-      const cards = [];
-      let withDef = 0;
-      for (const term of pool) {
-        const key = plainTerm(term);
-        const row = bank.get(key);
-        const card = {
-          term: (row && row.term) || term,
-          def: (row && row.def) || "",
-          en: (row && row.en) || "",
-        };
-        if (card.def || card.en) withDef += 1;
-        cards.push(card);
-      }
-      allCards = cards;
-      deck = cards;
-
-      els.poolStat.innerHTML =
-        `語詞庫 <strong>${pool.length}</strong> 個` +
-        (withDef
-          ? `，其中 <strong>${withDef}</strong> 個有解釋／英文可當題目。`
-          : "；尚無解釋時建議用「聽音 → 選語詞」。");
-      els.startBtn.disabled = allCards.length < 2;
+      els.poolStat.innerHTML = `語詞庫有 <strong>${poolTerms.length}</strong> 個語詞，可直接開打。`;
+      els.startBtn.disabled = poolTerms.length < 2;
     }
 
-    if (els.speakLang) {
-      els.speakLang.addEventListener("change", () => {
-        speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
-        try {
-          localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
-        } catch (e) {}
-      });
-    }
+    try {
+      const saved = localStorage.getItem(SPEAK_LANG_KEY);
+      if (saved === "zh" || saved === "yue") speakLangMode = saved;
+    } catch (e) {}
+    if (els.speakLang) els.speakLang.value = speakLangMode;
+
     els.startBtn.addEventListener("click", startGame);
     els.backPoolBtn.addEventListener("click", () => {
       window.location.href = "term-pool.html";
@@ -1011,24 +977,35 @@
       window.location.href = "term-pool.html";
     });
     els.againBtn.addEventListener("click", () => {
-      showSetup();
+      els.overOverlay.hidden = true;
       startGame();
     });
     els.quitBtn.addEventListener("click", () => {
-      endGame(false, `主動結束。分數 ${score} · 關卡 ${level}`);
+      endGame(`主動結束。分數 ${score}/${goal}`);
     });
-    els.missContinueBtn.addEventListener("click", () => {
-      spawnNext();
+    els.promptBtn.addEventListener("click", () => {
+      if (currentCorrect) speakTerm(currentCorrect);
     });
-    els.typeForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      tryAnswer(els.answerInput.value);
+    els.speakLang.addEventListener("change", () => {
+      speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
+      try {
+        localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
+      } catch (e) {}
     });
-    els.asteroid.addEventListener("click", () => {
-      if (promptMode === "listen" && current) speakTerm(current.term);
+    window.addEventListener("resize", () => {
+      if (!els.play.hidden && bubbles.length) {
+        // 簡單夾回邊界
+        const { w, h } = arenaSize();
+        for (const b of bubbles) {
+          b.x = Math.max(4, Math.min(b.x, w - b.size - 4));
+          b.y = Math.max(4, Math.min(b.y, h - b.size - 100));
+          b.el.style.left = b.x + "px";
+          b.el.style.top = b.y + "px";
+        }
+      }
     });
 
-    prepareDeck();
+    preparePool();
   </script>
 </body>
 </html>
