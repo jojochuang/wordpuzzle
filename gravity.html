@@ -373,6 +373,13 @@
           <option value="hard">困難</option>
         </select>
       </div>
+      <div class="field">
+        <label for="speakLang">朗讀語言（聽音模式／美佳）</label>
+        <select id="speakLang">
+          <option value="zh">中文（美佳）</option>
+          <option value="yue">廣東話</option>
+        </select>
+      </div>
       <div class="setup-actions">
         <button type="button" class="btn btn-primary" id="startBtn" disabled>開始射擊</button>
         <button type="button" class="btn btn-ghost" id="backPoolBtn">回語詞庫</button>
@@ -429,6 +436,7 @@
 
   <script>
     const STORAGE_KEY = "wordpuzzle-term-pool";
+    const SPEAK_LANG_KEY = "wordpuzzle-speak-lang";
     const BANK_SHEET_ID = "12tOoECKZELXUdhrJzTQP3h0DgDmS4oM80DdIvIGLpGM";
     const BANK_GID = "257311027";
     const BATCH_SIZE = 7;
@@ -445,6 +453,7 @@
       poolStat: document.getElementById("poolStat"),
       promptMode: document.getElementById("promptMode"),
       difficulty: document.getElementById("difficulty"),
+      speakLang: document.getElementById("speakLang"),
       startBtn: document.getElementById("startBtn"),
       backPoolBtn: document.getElementById("backPoolBtn"),
       setupStatus: document.getElementById("setupStatus"),
@@ -484,6 +493,14 @@
     let fallY = -12;
     let fallSpeed = 26;
     let promptMode = "def";
+    let speakLangMode = "zh"; // zh | yue
+
+    try {
+      const saved = localStorage.getItem(SPEAK_LANG_KEY);
+      if (saved === "zh" || saved === "yue") speakLangMode = saved;
+      else if (saved === "both" || saved === "zh_en") speakLangMode = "zh";
+    } catch (e) {}
+    if (els.speakLang) els.speakLang.value = speakLangMode;
 
     function plainTerm(term) {
       return String(term || "")
@@ -596,13 +613,77 @@
       return promptMode !== "term";
     }
 
+    /** 與聽寫語詞相同：中文優先美佳 Meijia */
+    function voiceNameHas(v, ...needles) {
+      const n = ((v && v.name) || "").toLowerCase();
+      return needles.some((x) => n.includes(String(x).toLowerCase()));
+    }
+    function pickVoiceZh() {
+      if (!("speechSynthesis" in window)) return null;
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || !voices.length) return null;
+      const zh = voices.filter((v) => (v.lang || "").toLowerCase().startsWith("zh-tw"));
+      if (zh.length) {
+        const m = zh.find((v) => voiceNameHas(v, "美佳", "meijia"));
+        return m || zh[0];
+      }
+      return voices.find((v) => (v.lang || "").toLowerCase().startsWith("zh")) || voices[0];
+    }
+    /** 廣東話：Sinji信佳 → Szeto → Google 廣東話 → zh-HK/yue */
+    function pickVoiceYue() {
+      if (!("speechSynthesis" in window)) return null;
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || !voices.length) return null;
+      const byName = (...needles) => voices.find((v) => voiceNameHas(v, ...needles));
+      let v = byName("sinji", "信佳");
+      if (v) return v;
+      v = byName("szeto");
+      if (v) return v;
+      v = byName("huihui");
+      if (v) return v;
+      v = voices.find((x) => {
+        if (!voiceNameHas(x, "google")) return false;
+        const l = (x.lang || "").toLowerCase();
+        return (
+          voiceNameHas(x, "cantonese", "廣東", "粤", "粵", "hong kong") ||
+          l.includes("yue") ||
+          l === "zh-hk" ||
+          l.includes("hk")
+        );
+      });
+      if (v) return v;
+      v = byName("cantonese", "廣東話", "粤语", "粵語", "hiugaai", "hiu gaai");
+      if (v) return v;
+      const yueLang = voices.filter((x) => {
+        const l = (x.lang || "").toLowerCase();
+        return l.startsWith("yue") || l === "zh-hk" || l.includes("yue") || l === "zh-yue";
+      });
+      if (yueLang.length) return yueLang[0];
+      return null;
+    }
+    function warmVoices() {
+      if (!("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.onvoiceschanged = () => {
+          window.speechSynthesis.getVoices();
+        };
+      } catch (e) {}
+    }
+    warmVoices();
+
     function speakTerm(term) {
       try {
-        if (!window.speechSynthesis) return;
+        if (!("speechSynthesis" in window)) return;
+        const t = plainTerm(term);
+        if (!t) return;
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(plainTerm(term));
-        u.lang = "zh-TW";
-        u.rate = 0.92;
+        const useYue = speakLangMode === "yue";
+        const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
+        const u = new SpeechSynthesisUtterance(t);
+        u.lang = useYue ? "zh-HK" : "zh-TW";
+        u.rate = 0.85;
+        if (voice) u.voice = voice;
         window.speechSynthesis.speak(u);
       } catch (e) {}
     }
@@ -848,6 +929,10 @@
 
     function startGame() {
       promptMode = els.promptMode.value;
+      speakLangMode = els.speakLang && els.speakLang.value === "yue" ? "yue" : "zh";
+      try {
+        localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
+      } catch (e) {}
       deck = filterDeckForMode(promptMode);
       if (deck.length < 2) {
         els.setupStatus.textContent =
@@ -910,6 +995,14 @@
       els.startBtn.disabled = allCards.length < 2;
     }
 
+    if (els.speakLang) {
+      els.speakLang.addEventListener("change", () => {
+        speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
+        try {
+          localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
+        } catch (e) {}
+      });
+    }
     els.startBtn.addEventListener("click", startGame);
     els.backPoolBtn.addEventListener("click", () => {
       window.location.href = "term-pool.html";
