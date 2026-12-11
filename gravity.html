@@ -421,20 +421,43 @@
       background: rgba(148, 163, 184, 0.35);
     }
     .combo-bar i.on { background: #a78bfa; }
-    .quit-btn {
-      pointer-events: auto;
-      border: 1px solid var(--line);
-      background: rgba(15, 23, 42, 0.7);
-      color: var(--ink-dim);
-      border-radius: 999px;
-      padding: 0.35rem 0.7rem;
-      font-size: 0.8rem;
-      font-weight: 700;
-      cursor: pointer;
+    .play-corner {
       position: absolute;
       top: max(0.45rem, env(safe-area-inset-top));
       right: 0.65rem;
       z-index: 6;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.4rem;
+      pointer-events: auto;
+    }
+    .quit-btn {
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--ink-dim);
+      border-radius: 999px;
+      padding: 0.55rem 1rem;
+      font-size: 1.6rem;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    .sfx-toggle {
+      border: 1px solid var(--line);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--ink-dim);
+      border-radius: 999px;
+      padding: 0.4rem 0.75rem;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .sfx-toggle.is-off {
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.45);
     }
 
     .overlay {
@@ -464,13 +487,18 @@
       line-height: 1.5;
     }
     .overlay-actions { display: grid; gap: 0.5rem; }
+    .overlay-actions .btn-soft {
+      background: rgba(45, 212, 191, 0.16);
+      color: var(--accent);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+    }
   </style>
 </head>
 <body>
   <section id="setup" class="screen">
     <div class="setup-card">
       <h1 class="brand">語詞射擊</h1>
-      <p class="brand-sub">使用「猜字拼圖 → 語詞射擊」帶入本課淺藍（已學可組）語詞。四顆方框飄移；聽音或看注音選詞。答對後會朗讀該語詞再進入下一題。</p>
+      <p class="brand-sub">使用「猜字拼圖 → 語詞射擊」帶入本課淺藍語詞。先全部輪一次；沒有一次按對的會再輪，直到全部都能一次答對。</p>
       <p id="poolStat" class="pool-stat">讀取本課語詞中…</p>
       <div class="field">
         <label for="playMode">玩法</label>
@@ -495,7 +523,10 @@
   </section>
 
   <section id="play" class="screen" hidden>
-    <button type="button" class="quit-btn" id="quitBtn">結束</button>
+    <div class="play-corner">
+      <button type="button" class="quit-btn" id="quitBtn">結束</button>
+      <button type="button" class="sfx-toggle" id="sfxToggle" aria-pressed="true" title="開關射擊聲">射擊聲：開</button>
+    </div>
     <div class="top-bar">
       <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
       <div class="prompt-wrap">
@@ -531,7 +562,9 @@
         <h2 id="overTitle">本局結束</h2>
         <p id="overMsg"></p>
         <div class="overlay-actions">
-          <button type="button" class="btn btn-primary" id="againBtn">再玩一次</button>
+          <button type="button" class="btn btn-primary" id="resumeBtn">重回遊戲繼續</button>
+          <button type="button" class="btn btn-soft" id="listenModeBtn">簡易遊戲</button>
+          <button type="button" class="btn btn-soft" id="zhuyinModeBtn">進階遊戲</button>
           <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖</button>
         </div>
       </div>
@@ -554,6 +587,7 @@
       backPoolBtn: document.getElementById("backPoolBtn"),
       setupStatus: document.getElementById("setupStatus"),
       quitBtn: document.getElementById("quitBtn"),
+      sfxToggle: document.getElementById("sfxToggle"),
       progressFill: document.getElementById("progressFill"),
       promptBtn: document.getElementById("promptBtn"),
       promptZhuyin: document.getElementById("promptZhuyin"),
@@ -567,20 +601,31 @@
       overOverlay: document.getElementById("overOverlay"),
       overTitle: document.getElementById("overTitle"),
       overMsg: document.getElementById("overMsg"),
-      againBtn: document.getElementById("againBtn"),
+      resumeBtn: document.getElementById("resumeBtn"),
+      listenModeBtn: document.getElementById("listenModeBtn"),
+      zhuyinModeBtn: document.getElementById("zhuyinModeBtn"),
       overPoolBtn: document.getElementById("overPoolBtn"),
     };
 
     /** @type {string[]} 本課全部淺藍語詞（干擾項用） */
     let poolTerms = [];
-    /** @type {string[]} 尚未答對的題 */
-    let remainingTerms = [];
+    /** @type {string[]} 本輪待出題佇列（依序） */
+    let passQueue = [];
+    /** @type {string[]} 本輪有錯過才答對的，下一輪再出 */
+    let retryNext = [];
+    /** 本題是否曾點錯 */
+    let roundMissed = false;
+    let passIndex = 1;
     let blastMeta = null;
     let playMode = "listen";
     let speakLangMode = "zh";
     let goal = 0;
     let score = 0;
     let combo = 0;
+    let shootSoundOn = true;
+    let canResume = false;
+    let preserveMissOnNextSpawn = false;
+    const SHOOT_SFX_KEY = "wordpuzzle-blast-sfx-on";
     let locked = false;
     let currentCorrect = "";
     /** @type {{ el: HTMLButtonElement, term: string, x: number, y: number, vx: number, vy: number, w: number, h: number }[]} */
@@ -640,37 +685,60 @@
       return shootBufferLoading;
     }
 
-    function playShootViaHtmlAudio() {
+    function playShootFallbackBeep(ctx) {
       try {
-        shootAudio.pause();
-        shootAudio.currentTime = 0;
-        shootAudio.volume = 1;
-        const p = shootAudio.play();
-        if (p && typeof p.catch === "function") p.catch(() => {});
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = 180;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        const t0 = ctx.currentTime;
+        gain.gain.setValueAtTime(0.12, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.08);
+        osc.start(t0);
+        osc.stop(t0 + 0.09);
       } catch (e) {}
     }
 
     function playShootSound() {
-      // Web Audio 在 iPad 上比 HTMLAudio 重播可靠；失敗再退回
+      if (!shootSoundOn) return;
+      // 只用 Web Audio，避免與 speechSynthesis 搶 HTMLAudio 音訊工作階段
+      // （簡易：語音後射擊無聲；進階：射擊後語音無聲）
       try {
         const ctx = getAudioCtx();
-        if (ctx && ctx.state === "suspended") {
+        if (!ctx) return;
+        if (ctx.state === "suspended") {
           ctx.resume().catch(() => {});
         }
-        if (ctx && shootBuffer) {
+        if (shootBuffer) {
           const src = ctx.createBufferSource();
           const gain = ctx.createGain();
-          gain.gain.value = 1.15;
+          gain.gain.value = 1.2;
           src.buffer = shootBuffer;
           src.connect(gain);
           gain.connect(ctx.destination);
           src.start(0);
           return;
         }
-        // buffer 尚未就緒：邊載邊用 HTMLAudio，並預載下次
         ensureShootBuffer();
+        playShootFallbackBeep(ctx);
       } catch (e) {}
-      playShootViaHtmlAudio();
+    }
+
+    function unlockAudioAfterSpeech() {
+      try {
+        const ctx = getAudioCtx();
+        if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+      } catch (e) {}
+    }
+
+    function syncSfxToggleUi() {
+      if (!els.sfxToggle) return;
+      els.sfxToggle.textContent = shootSoundOn ? "射擊聲：開" : "射擊聲：關";
+      els.sfxToggle.classList.toggle("is-off", !shootSoundOn);
+      els.sfxToggle.setAttribute("aria-pressed", shootSoundOn ? "true" : "false");
     }
 
     function cacheArenaSize() {
@@ -888,19 +956,80 @@
     }
 
     /**
-     * 串列朗讀：等上一句真的結束再念下一句。
-     * 盡量少用 cancel（iPad/Chrome 反覆 cancel+speak 玩幾分鐘後語音會死掉，重整也救不回）。
+     * 實際送出一句朗讀，回傳結束 Promise。
+     * urgent：在點選手勢當下立刻 speak（進階答對後才聽得到）。
      */
-    function speakTerm(term) {
+    function utterTerm(term, myToken) {
+      const t = plainTerm(term);
+      if (!t || !("speechSynthesis" in window)) return Promise.resolve();
+      return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          stopSpeakKeepAlive();
+          unlockAudioAfterSpeech();
+          resolve();
+        };
+        const waitMs = Math.min(5000, 1000 + Math.max(1, [...t].length) * 550);
+        const timer = setTimeout(finish, waitMs);
+        try {
+          refreshVoiceCache();
+          const useYue = speakLangMode === "yue";
+          const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
+          const u = new SpeechSynthesisUtterance(t);
+          u.lang = useYue ? "zh-HK" : "zh-TW";
+          u.rate = 0.95;
+          u.volume = 1;
+          if (voice) u.voice = voice;
+          u.onend = finish;
+          u.onerror = finish;
+          startSpeakKeepAlive();
+          try {
+            speechSynthesis.resume();
+          } catch (e) {}
+          speechSynthesis.speak(u);
+          setTimeout(() => {
+            if (done || myToken !== speakToken) return;
+            try {
+              if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+                speechSynthesis.resume();
+                speechSynthesis.speak(u);
+              }
+            } catch (e) {}
+          }, 280);
+        } catch (e) {
+          finish();
+        }
+      });
+    }
+
+    /**
+     * 串列朗讀。urgent=true 時在使用者手勢內立刻 speak，並取消排隊中的上一句。
+     */
+    function speakTerm(term, opts = {}) {
       const t = plainTerm(term);
       if (!t) return Promise.resolve();
       const myToken = ++speakToken;
+      const urgent = !!opts.urgent;
+
+      if (urgent) {
+        // 點選當下必須同步 speak，否則 iPad/Chrome 常無聲
+        try {
+          if (speechSynthesis.speaking || speechSynthesis.pending) {
+            speechSynthesis.cancel();
+          }
+        } catch (e) {}
+        const p = utterTerm(t, myToken);
+        speakChain = Promise.resolve();
+        return p;
+      }
 
       speakChain = speakChain.catch(() => {}).then(async () => {
         if (myToken !== speakToken) return;
         if (!("speechSynthesis" in window)) return;
 
-        // 若仍在播，等它自然結束；只有卡住才輕量 cancel
         const startWait = performance.now();
         while (
           myToken === speakToken &&
@@ -914,60 +1043,27 @@
           try {
             speechSynthesis.cancel();
           } catch (e) {}
-          await delay(120); // cancel 後稍等再 speak，避免引擎壞掉
+          await delay(120);
         }
         if (myToken !== speakToken) return;
-
-        await new Promise((resolve) => {
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            stopSpeakKeepAlive();
-            resolve();
-          };
-          const waitMs = Math.min(5000, 1000 + Math.max(1, [...t].length) * 550);
-          const timer = setTimeout(finish, waitMs);
-          try {
-            refreshVoiceCache();
-            const useYue = speakLangMode === "yue";
-            const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
-            const u = new SpeechSynthesisUtterance(t);
-            u.lang = useYue ? "zh-HK" : "zh-TW";
-            u.rate = 0.95;
-            u.volume = 1;
-            if (voice) u.voice = voice;
-            u.onend = finish;
-            u.onerror = finish;
-            startSpeakKeepAlive();
-            speechSynthesis.resume();
-            speechSynthesis.speak(u);
-            // 若引擎已死：speak 後仍不 speaking，試一次恢復
-            setTimeout(() => {
-              if (done || myToken !== speakToken) return;
-              try {
-                if (!speechSynthesis.speaking && !speechSynthesis.pending) {
-                  speechSynthesis.resume();
-                  speechSynthesis.speak(u);
-                }
-              } catch (e) {}
-            }, 280);
-          } catch (e) {
-            finish();
-          }
-        });
+        await utterTerm(t, myToken);
       });
 
       return speakChain;
     }
 
+    function remainingCount() {
+      return passQueue.length + retryNext.length;
+    }
+
     function updateHud() {
-      const pct = goal ? Math.min(100, (score / goal) * 100) : 0;
+      const left = remainingCount();
+      const done = Math.max(0, goal - left);
+      const pct = goal ? Math.min(100, (done / goal) * 100) : 0;
       els.progressFill.style.width = pct + "%";
       els.roundNum.textContent = String(score);
-      els.levelLabel.textContent = `剩 ${remainingTerms.length}`;
-      els.scoreLabel.textContent = `${score}/${goal}`;
+      els.levelLabel.textContent = passIndex > 1 ? `複習第${passIndex}輪` : `第${passIndex}輪`;
+      els.scoreLabel.textContent = `剩 ${left}`;
       const onN = Math.min(5, combo);
       if (!els.comboBar.childElementCount) {
         for (let i = 0; i < 5; i++) {
@@ -1147,13 +1243,12 @@
     }
 
     function pickRoundTerms() {
-      if (remainingTerms.length < 1 || poolTerms.length < 2) return null;
-      const correct = shuffle(remainingTerms)[0];
+      if (passQueue.length < 1 || poolTerms.length < 2) return null;
+      const correct = passQueue[0];
       const correctKey = plainTerm(correct);
       const distractors = shuffle(poolTerms)
         .filter((t) => plainTerm(t) !== correctKey)
         .slice(0, BUBBLE_COUNT - 1);
-      // 不足 4 個時重複填，仍保證有正確答案
       while (distractors.length < BUBBLE_COUNT - 1 && poolTerms.length > 1) {
         const fill = poolTerms.find((t) => plainTerm(t) !== correctKey) || poolTerms[0];
         distractors.push(fill);
@@ -1162,15 +1257,36 @@
       return { correct, terms };
     }
 
+    function advanceAfterCorrect(term) {
+      const hitKey = plainTerm(term);
+      // 從本輪佇列移除（通常是隊首）
+      const idx = passQueue.findIndex((t) => plainTerm(t) === hitKey);
+      if (idx >= 0) passQueue.splice(idx, 1);
+      if (roundMissed) {
+        if (!retryNext.some((t) => plainTerm(t) === hitKey)) {
+          retryNext.push(term);
+        }
+      }
+      if (passQueue.length) return "continue";
+      // 本輪結束：只留下「需要兩次才答對」的詞再輪一次
+      if (!retryNext.length) return "win";
+      passQueue = shuffle(retryNext);
+      retryNext = [];
+      passIndex += 1;
+      return "continue";
+    }
+
     async function spawnRound() {
       locked = true; // 出現後先鎖住，等題目語音開始／播完再可點
+      roundMissed = !!preserveMissOnNextSpawn;
+      preserveMissOnNextSpawn = false;
       stopDrift();
       clearBubbles();
       ensureBubblePool();
       cacheArenaSize();
       const picked = pickRoundTerms();
       if (!picked) {
-        endGame("語詞不足，無法繼續。");
+        endGame("語詞不足，無法繼續。", { resumable: false, won: false });
         return;
       }
       currentCorrect = picked.correct;
@@ -1219,6 +1335,10 @@
       // 先出現下一題，再念題（與上一題語音錯開）
       if (playMode === "listen") {
         await speakTerm(currentCorrect);
+        // 語音結束後喚醒 AudioContext，否則簡易模式射擊常無聲
+        unlockAudioAfterSpeech();
+        await delay(60);
+        unlockAudioAfterSpeech();
       }
       locked = false;
     }
@@ -1226,6 +1346,7 @@
     async function onPick(item) {
       if (locked) return;
       locked = true;
+      unlockAudioAfterSpeech();
       playShootSound();
       fireBeamTo(item.el);
       const ok = plainTerm(item.term) === plainTerm(currentCorrect);
@@ -1234,42 +1355,49 @@
         item.el.classList.add("correct");
         combo += 1;
         score += 1;
-        const hitKey = plainTerm(item.term);
-        remainingTerms = remainingTerms.filter((t) => plainTerm(t) !== hitKey);
+        const result = advanceAfterCorrect(item.term);
         updateHud();
-        // 等答對語音說完，再換下一題、再念下一題
-        await speakTerm(item.term);
+        const spoken = speakTerm(item.term, { urgent: true });
+        await spoken;
+        unlockAudioAfterSpeech();
         item.el.classList.add("gone");
-        await new Promise((r) => setTimeout(r, 150));
-        if (!remainingTerms.length) {
-          endGame(`完成！答對全部 ${goal} 個語詞，最高連擊 ${combo}`);
+        await delay(120);
+        if (result === "win") {
+          endGame(`完成！全部語詞都一次按對。最高連擊 ${combo}`, {
+            resumable: false,
+            won: true,
+          });
           return;
         }
         await spawnRound();
       } else {
+        roundMissed = true;
         item.el.classList.add("wrong");
         combo = 0;
         updateHud();
-        // 選錯：朗讀所點語詞；不換題，語音播完可再點
-        await speakTerm(item.term);
+        const spoken = speakTerm(item.term, { urgent: true });
+        await spoken;
+        unlockAudioAfterSpeech();
         item.el.classList.remove("wrong");
         locked = false;
       }
     }
 
-    function endGame(msg) {
+    function endGame(msg, opts = {}) {
+      const won = !!opts.won;
+      const resumable = !won && opts.resumable !== false;
+      canResume = resumable;
+      if (resumable) preserveMissOnNextSpawn = roundMissed;
       locked = true;
       driftPaused = true;
       stopDrift();
       speakToken += 1;
       speakChain = Promise.resolve();
       hardResetSpeech();
-      try {
-        shootAudio.pause();
-      } catch (e) {}
       clearBubbles();
-      els.overTitle.textContent = remainingTerms.length === 0 && goal > 0 ? "通關！" : "本局結束";
-      els.overMsg.textContent = msg || `答對 ${score}/${goal}`;
+      els.overTitle.textContent = won ? "通關！" : "本局結束";
+      els.overMsg.textContent = msg || `答對 ${score} 題`;
+      if (els.resumeBtn) els.resumeBtn.hidden = !canResume;
       els.overOverlay.hidden = false;
     }
 
@@ -1286,26 +1414,13 @@
       els.overOverlay.hidden = true;
     }
 
-    function startGame() {
-      if (poolTerms.length < 2) {
-        els.setupStatus.textContent = "至少需要 2 個語詞。請從猜字拼圖課次按「語詞射擊」帶入。";
-        return;
-      }
-      playMode = els.playMode.value === "zhuyin" ? "zhuyin" : "listen";
-      speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
-      remainingTerms = poolTerms.slice();
-      goal = remainingTerms.length;
-      try {
-        localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
-      } catch (e) {}
-      // iOS：在使用者手勢內預熱音效；不要 cancel 空語音（會弄壞引擎）
+    function warmAudioPipeline() {
       try {
         const ctx = getAudioCtx();
         if (ctx && ctx.state === "suspended") {
           ctx.resume().catch(() => {});
         }
         ensureShootBuffer().then((buf) => {
-          // 解碼完成後靜音播一下，確認管線通
           if (!buf || !ctx) return;
           try {
             const src = ctx.createBufferSource();
@@ -1317,23 +1432,65 @@
             src.start(0);
           } catch (e) {}
         });
-        shootAudio.volume = 1;
+        // 預載 HTMLAudio 但不在遊戲中使用，避免與語音搶通道
+        shootAudio.volume = 0.001;
         shootAudio.play().then(() => {
           shootAudio.pause();
           shootAudio.currentTime = 0;
+          shootAudio.volume = 1;
         }).catch(() => {});
         refreshVoiceCache();
         try {
           speechSynthesis.resume();
         } catch (e) {}
       } catch (e) {}
+    }
+
+    function startGame(forcedMode) {
+      if (poolTerms.length < 2) {
+        els.setupStatus.textContent = "至少需要 2 個語詞。請從猜字拼圖課次按「語詞射擊」帶入。";
+        return;
+      }
+      if (forcedMode === "listen" || forcedMode === "zhuyin") {
+        playMode = forcedMode;
+        if (els.playMode) els.playMode.value = forcedMode;
+      } else {
+        playMode = els.playMode.value === "zhuyin" ? "zhuyin" : "listen";
+      }
+      speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
+      passQueue = shuffle(poolTerms.slice());
+      retryNext = [];
+      passIndex = 1;
+      roundMissed = false;
+      goal = poolTerms.length;
+      canResume = false;
+      try {
+        localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
+      } catch (e) {}
+      warmAudioPipeline();
       score = 0;
       combo = 0;
       speakToken += 1;
       speakChain = Promise.resolve();
       showPlay();
       updateHud();
-      // 等 layout 後再放球
+      requestAnimationFrame(() => {
+        cacheArenaSize();
+        spawnRound();
+      });
+    }
+
+    function resumeGame() {
+      if (!canResume) return;
+      canResume = false;
+      els.overOverlay.hidden = true;
+      locked = true;
+      driftPaused = false;
+      speakToken += 1;
+      speakChain = Promise.resolve();
+      warmAudioPipeline();
+      showPlay();
+      updateHud();
       requestAnimationFrame(() => {
         cacheArenaSize();
         spawnRound();
@@ -1343,7 +1500,8 @@
     function preparePool() {
       poolTerms = loadBlastTerms();
       blastMeta = loadBlastMeta();
-      remainingTerms = poolTerms.slice();
+      passQueue = poolTerms.slice();
+      retryNext = [];
       goal = poolTerms.length;
       if (!poolTerms.length) {
         els.poolStat.innerHTML =
@@ -1355,7 +1513,7 @@
         blastMeta && (blastMeta.unitName || blastMeta.bookName)
           ? `（${[blastMeta.bookName, blastMeta.unitName].filter(Boolean).join(" · ")}）`
           : "";
-      els.poolStat.innerHTML = `本課淺藍語詞 <strong>${poolTerms.length}</strong> 個${lesson}，全部納入本局。`;
+      els.poolStat.innerHTML = `本課淺藍語詞 <strong>${poolTerms.length}</strong> 個${lesson}，全部納入本局；先輪一次，錯過的再複習到全部一次按對。`;
       els.startBtn.disabled = poolTerms.length < 2;
       if (poolTerms.length < 2) {
         els.setupStatus.textContent = "至少需要 2 個語詞才能開始。";
@@ -1381,15 +1539,40 @@
       window.location.href = "index.html";
     }
 
-    els.startBtn.addEventListener("click", startGame);
+    try {
+      const sfxSaved = localStorage.getItem(SHOOT_SFX_KEY);
+      if (sfxSaved === "0") shootSoundOn = false;
+    } catch (e) {}
+    syncSfxToggleUi();
+
+    els.startBtn.addEventListener("click", () => startGame());
     els.backPoolBtn.addEventListener("click", goBackToTeach);
     els.overPoolBtn.addEventListener("click", goBackToTeach);
-    els.againBtn.addEventListener("click", () => {
+    els.resumeBtn.addEventListener("click", resumeGame);
+    els.listenModeBtn.addEventListener("click", () => {
       els.overOverlay.hidden = true;
-      startGame();
+      startGame("listen");
+    });
+    els.zhuyinModeBtn.addEventListener("click", () => {
+      els.overOverlay.hidden = true;
+      startGame("zhuyin");
     });
     els.quitBtn.addEventListener("click", () => {
-      endGame(`主動結束。答對 ${score}/${goal}，尚餘 ${remainingTerms.length} 個`);
+      endGame(`已暫停。答對 ${score} 題，尚餘 ${remainingCount()} 個`, {
+        resumable: true,
+        won: false,
+      });
+    });
+    els.sfxToggle.addEventListener("click", () => {
+      shootSoundOn = !shootSoundOn;
+      syncSfxToggleUi();
+      try {
+        localStorage.setItem(SHOOT_SFX_KEY, shootSoundOn ? "1" : "0");
+      } catch (e) {}
+      if (shootSoundOn) {
+        unlockAudioAfterSpeech();
+        playShootSound();
+      }
     });
     els.promptBtn.addEventListener("click", () => {
       if (currentCorrect) speakTerm(currentCorrect);
