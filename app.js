@@ -447,6 +447,27 @@
     }
   }
 
+  /** 通關後「下一個單元」：選好課次後直接開射擊 */
+  function getAutoBlastFromQuery() {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const v = (p.get("blast") || "").toLowerCase();
+      return v === "1" || v === "true" || v === "yes";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function clearBlastQueryFlag() {
+    if (!(window.history && window.history.replaceState)) return;
+    try {
+      const u = new URL(window.location.href);
+      if (!u.searchParams.has("blast")) return;
+      u.searchParams.delete("blast");
+      window.history.replaceState({}, "", u.pathname + u.search + u.hash);
+    } catch (e) {}
+  }
+
   function selectUnitFromLesson(lessonOneBased) {
     if (!currentUnits.length || !(lessonOneBased >= 1)) return -1;
     const idx = Math.min(lessonOneBased - 1, currentUnits.length - 1);
@@ -798,7 +819,8 @@
     }
   }
 
-  async function openGravityBlast() {
+  async function openGravityBlast(opts = {}) {
+    const sameTab = !!opts.sameTab;
     // 一律以選單上的冊／單元為準（教學中 startUnitAt 會同步更新）
     const bookId = els.bookSelect.value || teachBookId;
     const unitIndex = Number(els.unitSelect.value);
@@ -812,6 +834,7 @@
     }
     setBlastBusy(true);
     try {
+      const units = await loadBook(bookId);
       const { terms, unitName } = await collectLearnedVocabForUnit(bookId, unitIndex);
       if (terms.length < 2) {
         window.alert(
@@ -825,6 +848,7 @@
         unitIndex,
         unitName,
         bookName: (book && book.name) || bookId,
+        unitCount: Array.isArray(units) ? units.length : 0,
         savedAt: Date.now(),
       };
       if (book && book.custom) {
@@ -843,6 +867,11 @@
         console.warn(e);
       }
       const url = `gravity.html?book=${encodeURIComponent(bookId)}&lesson=${unitIndex + 1}&t=${Date.now()}`;
+      // 通關「下一個單元」走同頁導向，避免被擋彈出視窗
+      if (sameTab) {
+        window.location.href = url;
+        return;
+      }
       // 舊分頁若已導去首頁，不要再覆寫；改開新的射擊分頁
       let reuse = false;
       if (blastWin && !blastWin.closed) {
@@ -1825,10 +1854,18 @@
 
     const lesson = getLessonFromQuery();
     const stayOnMenu = getStayOnMenuFromQuery();
+    const autoBlast = getAutoBlastFromQuery();
     if (lesson >= 1 && currentUnits.length) {
       const idx = selectUnitFromLesson(lesson);
       syncBookQuery(els.bookSelect.value, lesson);
-      if (stayOnMenu) {
+      if (autoBlast) {
+        clearBlastQueryFlag();
+        const unit = currentUnits[idx];
+        if (unit) {
+          setStatus(`準備射擊：${els.bookSelect.selectedOptions[0]?.textContent || ""} · ${unit.unit}`);
+        }
+        await openGravityBlast({ sameTab: true });
+      } else if (stayOnMenu) {
         // 從射擊回來：留在首頁選單，冊別／單元已選好
         const unit = currentUnits[idx];
         if (unit) {

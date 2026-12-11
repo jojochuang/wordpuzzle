@@ -563,10 +563,13 @@
         <p id="overMsg"></p>
         <div class="overlay-actions">
           <button type="button" class="btn btn-primary" id="resumeBtn">重回遊戲繼續</button>
+          <button type="button" class="btn btn-soft" id="nextUnitBtn" hidden>下一個單元</button>
+          <button type="button" class="btn btn-soft" id="exportProgressBtn" hidden>匯出遊戲進度</button>
           <button type="button" class="btn btn-soft" id="listenModeBtn">簡易遊戲</button>
           <button type="button" class="btn btn-soft" id="zhuyinModeBtn">進階遊戲</button>
           <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖首頁</button>
         </div>
+        <p id="exportStatus" class="setup-status" role="status" style="margin-top:0.65rem;"></p>
       </div>
     </div>
   </section>
@@ -602,6 +605,9 @@
       overTitle: document.getElementById("overTitle"),
       overMsg: document.getElementById("overMsg"),
       resumeBtn: document.getElementById("resumeBtn"),
+      nextUnitBtn: document.getElementById("nextUnitBtn"),
+      exportProgressBtn: document.getElementById("exportProgressBtn"),
+      exportStatus: document.getElementById("exportStatus"),
       listenModeBtn: document.getElementById("listenModeBtn"),
       zhuyinModeBtn: document.getElementById("zhuyinModeBtn"),
       overPoolBtn: document.getElementById("overPoolBtn"),
@@ -625,7 +631,15 @@
     let shootSoundOn = true;
     let canResume = false;
     let preserveMissOnNextSpawn = false;
+    /** @type {string[]} 整局曾「沒有一次就正確」的語詞 */
+    let missedEver = [];
+    let lastWon = false;
     const SHOOT_SFX_KEY = "wordpuzzle-blast-sfx-on";
+    const BLAST_PROGRESS_SCRIPT_KEY = "wordpuzzle-blast-progress-script";
+    // 部署 apps-script/BlastProgress.gs 後把網址貼這裡，或存進 localStorage
+    const BLAST_PROGRESS_SCRIPT_URL_DEFAULT = "";
+    const BLAST_PROGRESS_SHEET_URL =
+      "https://docs.google.com/spreadsheets/d/10_kyqNggfezzbCTyI2O9yygSQE7luY2BXa1c9C-sgUQ/edit?gid=0#gid=0";
     let locked = false;
     let currentCorrect = "";
     /** @type {{ el: HTMLButtonElement, term: string, x: number, y: number, vx: number, vy: number, w: number, h: number }[]} */
@@ -1311,6 +1325,9 @@
         if (!retryNext.some((t) => plainTerm(t) === hitKey)) {
           retryNext.push(term);
         }
+        if (!missedEver.some((t) => plainTerm(t) === hitKey)) {
+          missedEver.push(term);
+        }
       }
       if (passQueue.length) return "continue";
       // 本輪結束：只留下「需要兩次才答對」的詞再輪一次
@@ -1408,10 +1425,11 @@
         item.el.classList.add("gone");
         await delay(120);
         if (result === "win") {
-          endGame(`完成！全部語詞都一次按對。最高連擊 ${combo}`, {
-            resumable: false,
-            won: true,
-          });
+          const missN = missedEver.length;
+          const msg = missN
+            ? `完成！曾錯過 ${missN} 個語詞後通關。最高連擊 ${combo}`
+            : `完成！全部語詞都一次按對。最高連擊 ${combo}`;
+          endGame(msg, { resumable: false, won: true });
           return;
         }
         await spawnRound();
@@ -1428,9 +1446,25 @@
       }
     }
 
+    function hasNextUnit() {
+      if (!blastMeta) return false;
+      const idx = Number(blastMeta.unitIndex);
+      const total = Number(blastMeta.unitCount);
+      return Number.isFinite(idx) && Number.isFinite(total) && idx + 1 < total;
+    }
+
+    function getProgressScriptUrl() {
+      try {
+        const saved = localStorage.getItem(BLAST_PROGRESS_SCRIPT_KEY);
+        if (saved && /^https:\/\//.test(saved)) return saved.trim();
+      } catch (e) {}
+      return BLAST_PROGRESS_SCRIPT_URL_DEFAULT || "";
+    }
+
     function endGame(msg, opts = {}) {
       const won = !!opts.won;
       const resumable = !won && opts.resumable !== false;
+      lastWon = won;
       canResume = resumable;
       if (resumable) preserveMissOnNextSpawn = roundMissed;
       locked = true;
@@ -1443,7 +1477,135 @@
       els.overTitle.textContent = won ? "通關！" : "本局結束";
       els.overMsg.textContent = msg || `答對 ${score} 題`;
       if (els.resumeBtn) els.resumeBtn.hidden = !canResume;
+      if (els.nextUnitBtn) els.nextUnitBtn.hidden = !won || !hasNextUnit();
+      if (els.exportProgressBtn) els.exportProgressBtn.hidden = !won;
+      if (els.exportStatus) els.exportStatus.textContent = "";
       els.overOverlay.hidden = false;
+    }
+
+    function buildHomeParams(extra = {}) {
+      const meta = blastMeta || loadBlastMeta();
+      const q = new URLSearchParams(location.search);
+      const params = new URLSearchParams();
+      Object.keys(extra).forEach((k) => {
+        if (extra[k] != null && extra[k] !== "") params.set(k, String(extra[k]));
+      });
+      const bookId = (meta && meta.bookId) || q.get("book") || "";
+      const lesson =
+        meta && Number.isFinite(Number(meta.unitIndex))
+          ? Number(meta.unitIndex) + 1
+          : parseInt(q.get("lesson") || "0", 10) || 0;
+      if (meta && meta.sheetId) {
+        params.set("sheet_id", meta.sheetId);
+        params.set("gid", meta.gid != null ? String(meta.gid) : "0");
+      } else if (bookId) {
+        params.set("book", bookId);
+      }
+      if (lesson >= 1 && !params.has("lesson")) params.set("lesson", String(lesson));
+      return params;
+    }
+
+    function goNextUnitBlast() {
+      if (!hasNextUnit()) return;
+      const nextLesson = Number(blastMeta.unitIndex) + 2;
+      const params = buildHomeParams({
+        lesson: nextLesson,
+        blast: "1",
+      });
+      window.location.href = `index.html?${params.toString()}`;
+    }
+
+    function parseAppsScriptJson(text) {
+      const raw = String(text || "").trim();
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch (e) {}
+      const start = raw.indexOf('{"ok"');
+      if (start === -1) return null;
+      let depth = 0;
+      for (let i = start; i < raw.length; i++) {
+        const ch = raw[i];
+        if (ch === "{") depth += 1;
+        else if (ch === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            try {
+              return JSON.parse(raw.slice(start, i + 1));
+            } catch (err) {
+              return null;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    async function exportProgressToSheet() {
+      const meta = blastMeta || loadBlastMeta();
+      const book = (meta && (meta.bookName || meta.bookId)) || "（未知名冊）";
+      const unit = (meta && meta.unitName) || `第${(meta && meta.unitIndex != null ? meta.unitIndex + 1 : "?")}單元`;
+      const missed = missedEver.map((t) => plainTerm(t)).filter(Boolean);
+      const scriptUrl = getProgressScriptUrl();
+      if (els.exportStatus) {
+        els.exportStatus.textContent = "";
+      }
+      if (!scriptUrl) {
+        const pasted = window.prompt(
+          "尚未設定匯出網址。請先在進度試算表部署 apps-script/BlastProgress.gs（網頁應用程式／任何人），然後貼上部署網址：\n" +
+            BLAST_PROGRESS_SHEET_URL,
+          ""
+        );
+        if (!pasted || !/^https:\/\//.test(pasted.trim())) {
+          if (els.exportStatus) {
+            els.exportStatus.textContent = "已取消。請部署 Apps Script 後再匯出。";
+          }
+          return;
+        }
+        try {
+          localStorage.setItem(BLAST_PROGRESS_SCRIPT_KEY, pasted.trim());
+        } catch (e) {}
+      }
+      const url = getProgressScriptUrl();
+      if (!url) return;
+      if (els.exportProgressBtn) els.exportProgressBtn.disabled = true;
+      if (els.exportStatus) {
+        els.exportStatus.textContent = missed.length
+          ? `寫入中…（未一次正確 ${missed.length} 個）`
+          : "寫入中…（本課全部一次正確）";
+      }
+      try {
+        const payload = JSON.stringify({
+          action: "append",
+          book,
+          unit,
+          missed,
+          playedAt: new Date().toISOString(),
+          playMode,
+        });
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: payload,
+          redirect: "follow",
+        });
+        const rawText = await res.text();
+        const data = parseAppsScriptJson(rawText);
+        if (!data || data.ok === false) {
+          throw new Error((data && data.error) || "寫入失敗，請確認 Apps Script 已部署且允許任何人存取");
+        }
+        if (els.exportStatus) {
+          els.exportStatus.innerHTML = `已寫入試算表第 ${data.row || "?"} 列。<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">開啟進度表</a>`;
+        }
+      } catch (err) {
+        console.error(err);
+        if (els.exportStatus) {
+          els.exportStatus.textContent =
+            (err && err.message) || "匯出失敗，請檢查網路與 Apps Script 部署。";
+        }
+      } finally {
+        if (els.exportProgressBtn) els.exportProgressBtn.disabled = false;
+      }
     }
 
     function showPlay() {
@@ -1505,8 +1667,10 @@
       speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
       passQueue = shuffle(poolTerms.slice());
       retryNext = [];
+      missedEver = [];
       passIndex = 1;
       roundMissed = false;
+      lastWon = false;
       goal = poolTerms.length;
       canResume = false;
       try {
@@ -1573,22 +1737,7 @@
     if (els.speakLang) els.speakLang.value = speakLangMode;
 
     function goBackToHome() {
-      const meta = blastMeta || loadBlastMeta();
-      const q = new URLSearchParams(location.search);
-      const params = new URLSearchParams();
-      params.set("menu", "1");
-      const bookId = (meta && meta.bookId) || q.get("book") || "";
-      const lesson =
-        meta && Number.isFinite(Number(meta.unitIndex))
-          ? Number(meta.unitIndex) + 1
-          : parseInt(q.get("lesson") || "0", 10) || 0;
-      if (meta && meta.sheetId) {
-        params.set("sheet_id", meta.sheetId);
-        params.set("gid", meta.gid != null ? String(meta.gid) : "0");
-      } else if (bookId) {
-        params.set("book", bookId);
-      }
-      if (lesson >= 1) params.set("lesson", String(lesson));
+      const params = buildHomeParams({ menu: "1" });
       window.location.href = `index.html?${params.toString()}`;
     }
 
@@ -1602,6 +1751,14 @@
     els.backPoolBtn.addEventListener("click", goBackToHome);
     els.overPoolBtn.addEventListener("click", goBackToHome);
     els.resumeBtn.addEventListener("click", resumeGame);
+    if (els.nextUnitBtn) {
+      els.nextUnitBtn.addEventListener("click", goNextUnitBlast);
+    }
+    if (els.exportProgressBtn) {
+      els.exportProgressBtn.addEventListener("click", () => {
+        exportProgressToSheet();
+      });
+    }
     els.listenModeBtn.addEventListener("click", () => {
       els.overOverlay.hidden = true;
       startGame("listen");
