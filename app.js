@@ -764,11 +764,9 @@
   }
 
   async function openGravityBlast() {
-    const inTeach = !els.teach.hidden;
-    const bookId = (inTeach && teachBookId) || els.bookSelect.value;
-    const unitIndex = inTeach
-      ? teachUnitIndex
-      : Number(els.unitSelect.value);
+    // 一律以選單上的冊／單元為準（教學中 startUnitAt 會同步更新）
+    const bookId = els.bookSelect.value || teachBookId;
+    const unitIndex = Number(els.unitSelect.value);
     if (!bookId) {
       window.alert("請先選擇冊別與單元。");
       return;
@@ -795,15 +793,29 @@
         savedAt: Date.now(),
       };
       try {
-        sessionStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(terms));
-        sessionStorage.setItem(BLAST_META_KEY, JSON.stringify(meta));
+        // localStorage 跨分頁共享；session 只作同頁備援，並先清掉以免舊課殘留
+        sessionStorage.removeItem(BLAST_TERMS_KEY);
+        sessionStorage.removeItem(BLAST_META_KEY);
         localStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(terms));
         localStorage.setItem(BLAST_META_KEY, JSON.stringify(meta));
+        sessionStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(terms));
+        sessionStorage.setItem(BLAST_META_KEY, JSON.stringify(meta));
       } catch (e) {
         console.warn(e);
       }
       const url = `gravity.html?book=${encodeURIComponent(bookId)}&lesson=${unitIndex + 1}&t=${Date.now()}`;
+      // 舊分頁若已導去首頁，不要再覆寫；改開新的射擊分頁
+      let reuse = false;
       if (blastWin && !blastWin.closed) {
+        try {
+          const path = String(blastWin.location.pathname || "");
+          reuse = /gravity\.html$/i.test(path) || path.endsWith("/gravity.html");
+        } catch (e) {
+          reuse = false;
+          blastWin = null;
+        }
+      }
+      if (reuse) {
         try {
           blastWin.focus();
           blastWin.location.href = url;

@@ -831,25 +831,70 @@
       return out;
     }
 
-    function readJsonStorage(key) {
+    function readStoreJson(store, key) {
       try {
-        const s = sessionStorage.getItem(key);
-        if (s) return JSON.parse(s);
-      } catch (e) {}
-      try {
-        const s = localStorage.getItem(key);
-        if (s) return JSON.parse(s);
-      } catch (e) {}
-      return null;
+        const s = store.getItem(key);
+        if (!s) return null;
+        return JSON.parse(s);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * 射擊分頁的 sessionStorage 與首頁不同步；若優先讀 session 會一直拿到上一課。
+     * 改為：符合網址課次的資料優先，再比 savedAt；並回寫／清掉過期 session。
+     */
+    function loadBlastBundle() {
+      const q = new URLSearchParams(location.search);
+      const book = q.get("book") || "";
+      const lesson = parseInt(q.get("lesson") || "", 10);
+      const candidates = [];
+      for (const store of [localStorage, sessionStorage]) {
+        const terms = normalizeTermList(readStoreJson(store, BLAST_TERMS_KEY));
+        const metaRaw = readStoreJson(store, BLAST_META_KEY);
+        const meta = metaRaw && typeof metaRaw === "object" ? metaRaw : null;
+        if (!terms.length) continue;
+        candidates.push({
+          terms,
+          meta,
+          savedAt: meta && Number(meta.savedAt) ? Number(meta.savedAt) : 0,
+        });
+      }
+      const matchesLesson = (c) => {
+        if (!book || !Number.isFinite(lesson) || lesson < 1) return true;
+        if (!c.meta) return false;
+        return c.meta.bookId === book && Number(c.meta.unitIndex) === lesson - 1;
+      };
+      const matched = candidates.filter(matchesLesson);
+      const pool = matched.length ? matched : [];
+      pool.sort((a, b) => b.savedAt - a.savedAt);
+      const best = pool[0] || null;
+      if (best) {
+        try {
+          localStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(best.terms));
+          if (best.meta) localStorage.setItem(BLAST_META_KEY, JSON.stringify(best.meta));
+          sessionStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(best.terms));
+          if (best.meta) sessionStorage.setItem(BLAST_META_KEY, JSON.stringify(best.meta));
+        } catch (e) {}
+        return best;
+      }
+      // 網址有指定課次但儲存不符：清掉過期 session，避免一直讀到舊課
+      if (book && lesson >= 1) {
+        try {
+          sessionStorage.removeItem(BLAST_TERMS_KEY);
+          sessionStorage.removeItem(BLAST_META_KEY);
+        } catch (e) {}
+      }
+      return { terms: [], meta: null };
     }
 
     function loadBlastTerms() {
-      return normalizeTermList(readJsonStorage(BLAST_TERMS_KEY));
+      return loadBlastBundle().terms;
     }
 
     function loadBlastMeta() {
-      const meta = readJsonStorage(BLAST_META_KEY);
-      return meta && typeof meta === "object" ? meta : null;
+      return loadBlastBundle().meta;
     }
 
     function shuffle(arr) {
@@ -1498,8 +1543,9 @@
     }
 
     function preparePool() {
-      poolTerms = loadBlastTerms();
-      blastMeta = loadBlastMeta();
+      const bundle = loadBlastBundle();
+      poolTerms = bundle.terms;
+      blastMeta = bundle.meta;
       passQueue = poolTerms.slice();
       retryNext = [];
       goal = poolTerms.length;
