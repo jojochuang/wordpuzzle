@@ -783,7 +783,49 @@
 
   const BLAST_TERMS_KEY = "wordpuzzle-blast-terms-v1";
   const BLAST_META_KEY = "wordpuzzle-blast-meta-v1";
+  const BLAST_UNLOCK_KEY = "wordpuzzle-blast-unlocked";
+  const BLAST_PASSWORD = "Jet99";
   let blastWin = null;
+
+  function isBlastUnlocked() {
+    try {
+      if (localStorage.getItem(BLAST_UNLOCK_KEY) === "1") return true;
+      // 舊版用 sessionStorage，遷移到本機永久記住
+      if (sessionStorage.getItem(BLAST_UNLOCK_KEY) === "1") {
+        localStorage.setItem(BLAST_UNLOCK_KEY, "1");
+        sessionStorage.removeItem(BLAST_UNLOCK_KEY);
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function syncBlastButtonsVisibility() {
+    const show = isBlastUnlocked();
+    if (els.homeBlastBtn) els.homeBlastBtn.hidden = !show;
+    if (els.blastBtn) els.blastBtn.hidden = !show;
+  }
+
+  function tryUnlockBlast() {
+    if (isBlastUnlocked()) {
+      syncBlastButtonsVisibility();
+      return true;
+    }
+    const input = window.prompt("請輸入密碼以顯示射擊遊戲");
+    if (input === BLAST_PASSWORD) {
+      try {
+        localStorage.setItem(BLAST_UNLOCK_KEY, "1");
+        sessionStorage.removeItem(BLAST_UNLOCK_KEY);
+      } catch (e) {}
+      syncBlastButtonsVisibility();
+      setStatus("已解鎖射擊遊戲（本機會記住）");
+      return true;
+    }
+    if (input != null && input !== "") {
+      window.alert("密碼不正確");
+    }
+    return false;
+  }
 
   /** 本課所有生字的「待選語詞」中，淺藍（已學可組）語詞 */
   async function collectLearnedVocabForUnit(bookId, unitIndex) {
@@ -820,6 +862,9 @@
   }
 
   async function openGravityBlast(opts = {}) {
+    if (!isBlastUnlocked()) {
+      if (!tryUnlockBlast()) return;
+    }
     const sameTab = !!opts.sameTab;
     // 一律以選單上的冊／單元為準（教學中 startUnitAt 會同步更新）
     const bookId = els.bookSelect.value || teachBookId;
@@ -1816,6 +1861,20 @@
         openGravityBlast();
       });
     }
+    const brandMark = document.getElementById("brand-mark");
+    if (brandMark) {
+      brandMark.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        tryUnlockBlast();
+      });
+    }
+    if (els.teachUnit) {
+      els.teachUnit.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        tryUnlockBlast();
+      });
+      els.teachUnit.title = (els.teachUnit.title || "") + "（連點兩下可解鎖射擊）";
+    }
     els.vocabBtn.addEventListener("click", () => {
       if (els.vocabPanel.hidden) openVocabPanel();
       else closeVocabPanel();
@@ -1856,6 +1915,7 @@
     bindEvents();
     initCustomSheetDialog();
     updateTermPoolBtn();
+    syncBlastButtonsVisibility();
     const fromQuery = getBookIdFromQuery();
     fillBookSelect(fromQuery);
     await refreshCurrentBook();
@@ -1866,13 +1926,19 @@
     if (lesson >= 1 && currentUnits.length) {
       const idx = selectUnitFromLesson(lesson);
       syncBookQuery(els.bookSelect.value, lesson);
-      if (autoBlast) {
+      if (autoBlast && isBlastUnlocked()) {
         clearBlastQueryFlag();
         const unit = currentUnits[idx];
         if (unit) {
           setStatus(`準備射擊：${els.bookSelect.selectedOptions[0]?.textContent || ""} · ${unit.unit}`);
         }
         await openGravityBlast({ sameTab: true });
+      } else if (autoBlast && !isBlastUnlocked()) {
+        clearBlastQueryFlag();
+        const unit = currentUnits[idx];
+        if (unit) {
+          setStatus(`已選單元（${unit.unit}）。解鎖射擊後再進入。`);
+        }
       } else if (stayOnMenu) {
         // 從射擊回來：留在首頁選單，冊別／單元已選好
         const unit = currentUnits[idx];

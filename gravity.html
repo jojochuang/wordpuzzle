@@ -564,7 +564,7 @@
         <div class="overlay-actions">
           <button type="button" class="btn btn-primary" id="resumeBtn">重回遊戲繼續</button>
           <button type="button" class="btn btn-soft" id="nextUnitBtn" hidden>下一個單元</button>
-          <button type="button" class="btn btn-soft" id="exportProgressBtn" hidden>匯出遊戲進度</button>
+          <button type="button" class="btn btn-soft" id="exportProgressBtn" hidden>重試匯出進度</button>
           <button type="button" class="btn btn-soft" id="listenModeBtn">簡易遊戲</button>
           <button type="button" class="btn btn-soft" id="zhuyinModeBtn">進階遊戲</button>
           <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖首頁</button>
@@ -1429,7 +1429,7 @@
           const msg = missN
             ? `完成！曾錯過 ${missN} 個語詞後通關。最高連擊 ${combo}`
             : `完成！全部語詞都一次按對。最高連擊 ${combo}`;
-          endGame(msg, { resumable: false, won: true });
+          await endGame(msg, { resumable: false, won: true });
           return;
         }
         await spawnRound();
@@ -1489,7 +1489,19 @@
       return n;
     }
 
-    function endGame(msg, opts = {}) {
+    function setOverlayMenuVisible(show, opts = {}) {
+      const won = !!opts.won;
+      const resumable = !!opts.resumable;
+      const exportRetry = !!opts.exportRetry;
+      if (els.resumeBtn) els.resumeBtn.hidden = !(show && resumable);
+      if (els.nextUnitBtn) els.nextUnitBtn.hidden = !(show && won && hasNextUnit());
+      if (els.exportProgressBtn) els.exportProgressBtn.hidden = !(show && exportRetry);
+      if (els.listenModeBtn) els.listenModeBtn.hidden = !show;
+      if (els.zhuyinModeBtn) els.zhuyinModeBtn.hidden = !show;
+      if (els.overPoolBtn) els.overPoolBtn.hidden = !show;
+    }
+
+    async function endGame(msg, opts = {}) {
       const won = !!opts.won;
       const resumable = !won && opts.resumable !== false;
       lastWon = won;
@@ -1502,13 +1514,30 @@
       speakChain = Promise.resolve();
       hardResetSpeech();
       clearBubbles();
-      els.overTitle.textContent = won ? "通關！" : "本局結束";
-      els.overMsg.textContent = msg || `答對 ${score} 題`;
-      if (els.resumeBtn) els.resumeBtn.hidden = !canResume;
-      if (els.nextUnitBtn) els.nextUnitBtn.hidden = !won || !hasNextUnit();
-      if (els.exportProgressBtn) els.exportProgressBtn.hidden = !won;
+
+      if (!won) {
+        els.overTitle.textContent = "本局結束";
+        els.overMsg.textContent = msg || `答對 ${score} 題`;
+        if (els.exportStatus) els.exportStatus.textContent = "";
+        setOverlayMenuVisible(true, { won: false, resumable, exportRetry: false });
+        els.overOverlay.hidden = false;
+        return;
+      }
+
+      // 通關：先自動存檔，完成後才顯示選單
+      els.overTitle.textContent = "通關！";
+      els.overMsg.textContent = "正在自動存檔進度，請稍候…";
       if (els.exportStatus) els.exportStatus.textContent = "";
+      setOverlayMenuVisible(false);
       els.overOverlay.hidden = false;
+
+      const exported = await exportProgressToSheet({ auto: true });
+      els.overMsg.textContent = msg || "完成！";
+      setOverlayMenuVisible(true, {
+        won: true,
+        resumable: false,
+        exportRetry: !exported,
+      });
     }
 
     function buildHomeParams(extra = {}) {
@@ -1569,7 +1598,9 @@
       return null;
     }
 
-    async function exportProgressToSheet() {
+    /** @returns {Promise<boolean>} 是否視為已送出 */
+    async function exportProgressToSheet(opts = {}) {
+      const auto = !!opts.auto;
       const meta = blastMeta || loadBlastMeta();
       const book = (meta && (meta.bookName || meta.bookId)) || "（未知名冊）";
       const unit =
@@ -1583,9 +1614,9 @@
         url = askProgressScriptUrl("");
         if (!url) {
           if (els.exportStatus) {
-            els.exportStatus.textContent = "已取消。請部署 Apps Script 後再匯出。";
+            els.exportStatus.textContent = "尚未設定匯出網址，進度未寫入試算表。";
           }
-          return;
+          return false;
         }
       }
 
@@ -1610,9 +1641,9 @@
 
       const markOk = (data) => {
         if (els.exportStatus) {
-          els.exportStatus.innerHTML = `已寫入試算表第 ${
+          els.exportStatus.innerHTML = `已自動存檔（第 ${
             (data && data.row) || "?"
-          } 列。<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">開啟進度表</a>`;
+          } 列）。<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">開啟進度表</a>`;
         }
       };
 
@@ -1655,7 +1686,6 @@
       };
 
       try {
-        // Apps Script 用 GET 較不易觸發 Failed to fetch（CORS／轉址）
         let data = null;
         let lastErr = null;
         try {
@@ -1670,10 +1700,9 @@
         }
         if (data) {
           markOk(data);
-          return;
+          return true;
         }
 
-        // 最後手段：no-cors 送出（無法讀回應，請人工確認試算表）
         try {
           await fetch(url, {
             method: "POST",
@@ -1682,39 +1711,33 @@
             body: JSON.stringify(payloadObj),
           });
           if (els.exportStatus) {
-            els.exportStatus.innerHTML = `已送出（瀏覽器無法確認結果）。請<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">打開進度表</a>查看是否新增一列。`;
+            els.exportStatus.innerHTML = `已送出存檔（無法確認結果）。請<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">打開進度表</a>查看。`;
           }
-          return;
+          return true;
         } catch (e3) {
           lastErr = e3;
         }
 
-        const msg = String((lastErr && lastErr.message) || lastErr || "");
-        const isFetchFail = /failed to fetch|networkerror|load failed/i.test(msg);
-        if (isFetchFail) {
+        const errMsg = String((lastErr && lastErr.message) || lastErr || "");
+        const isFetchFail = /failed to fetch|networkerror|load failed/i.test(errMsg);
+        if (!auto && isFetchFail) {
           const retry = window.confirm(
-            "連線失敗（Failed to fetch）。常見原因：\n" +
-              "1. 尚未部署，或貼的不是 /exec 網址\n" +
-              "2. 存取權不是「任何人」\n" +
-              "3. 改過程式後沒有「新版本」重新部署\n\n" +
-              "要重新貼上部署網址嗎？"
+            "連線失敗（Failed to fetch）。要重新貼上部署網址嗎？"
           );
           if (retry) {
             try {
               localStorage.removeItem(BLAST_PROGRESS_SCRIPT_KEY);
             } catch (e) {}
             const next = askProgressScriptUrl("");
-            if (next) {
-              if (els.exportProgressBtn) els.exportProgressBtn.disabled = false;
-              return exportProgressToSheet();
-            }
+            if (next) return exportProgressToSheet(opts);
           }
         }
         if (els.exportStatus) {
           els.exportStatus.textContent = isFetchFail
-            ? "Failed to fetch：請確認 Apps Script 已部署為「任何人」可存取的 /exec 網址。"
-            : msg || "匯出失敗";
+            ? "自動存檔失敗：請檢查 Apps Script /exec 網址後按「重試匯出進度」。"
+            : errMsg || "匯出失敗";
         }
+        return false;
       } finally {
         if (els.exportProgressBtn) els.exportProgressBtn.disabled = false;
       }
@@ -1867,8 +1890,9 @@
       els.nextUnitBtn.addEventListener("click", goNextUnitBlast);
     }
     if (els.exportProgressBtn) {
-      els.exportProgressBtn.addEventListener("click", () => {
-        exportProgressToSheet();
+      els.exportProgressBtn.addEventListener("click", async () => {
+        const ok = await exportProgressToSheet({ auto: false });
+        if (ok) els.exportProgressBtn.hidden = true;
       });
     }
     els.listenModeBtn.addEventListener("click", () => {

@@ -15,7 +15,7 @@
   <!-- 選單畫面 -->
   <main id="setup" class="screen setup-screen">
     <header class="brand">
-      <p class="brand-mark">猜字拼圖</p>
+      <p class="brand-mark" id="brand-mark" title="連點兩下可解鎖進階功能">猜字拼圖</p>
       <p class="brand-sub">點開拼圖，慢慢露出底下的字</p>
     </header>
 
@@ -42,7 +42,7 @@
         <button id="start-btn" class="btn btn-primary" type="button" disabled>
           開始教學（全螢幕）
         </button>
-        <button id="home-blast-btn" class="btn btn-soft" type="button" title="用目前選取課次的淺藍語詞玩射擊">
+        <button id="home-blast-btn" class="btn btn-soft" type="button" title="用目前選取課次的淺藍語詞玩射擊" hidden>
           射擊遊戲
         </button>
         <button id="custom-sheet-btn" class="btn btn-soft" type="button" title="自製試算表與專屬上課連結">自製內容</button>
@@ -147,7 +147,7 @@
         </div>
         <div id="fab-stack" class="teach-side-tools">
           <button id="vocab-btn" class="btn btn-soft teach-tool-btn" type="button">常用語詞</button>
-          <button id="blast-btn" class="btn btn-soft teach-tool-btn" type="button" title="用本課淺藍（已學可組）語詞玩射擊">語詞射擊</button>
+          <button id="blast-btn" class="btn btn-soft teach-tool-btn" type="button" title="用本課淺藍（已學可組）語詞玩射擊" hidden>語詞射擊</button>
           <button id="term-pool-fab" class="btn btn-soft teach-tool-btn teach-tool-pool" type="button">語詞庫（0）</button>
         </div>
         <button id="exit-btn" class="btn btn-ghost" type="button" aria-pressed="false">進入全螢幕</button>
@@ -188,6 +188,6 @@
     </aside>
   </section>
 
-  <script src="app.js?v=47"></script>
+  <script src="app.js?v=49"></script>
 </body>
 </html>
