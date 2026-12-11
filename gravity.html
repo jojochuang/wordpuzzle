@@ -787,15 +787,12 @@
           clearTimeout(timer);
           resolve();
         };
-        // iPad 常不觸發 onend；超時要短，避免語音佇列堆疊導致閃退
-        const timer = setTimeout(finish, 1600);
+        const t = plainTerm(term);
+        // iPad 常不觸發 onend；依字數估時長，寧可多等也不要提早開下一題造成疊音
+        const waitMs = Math.min(4500, 900 + Math.max(1, [...t].length) * 520);
+        const timer = setTimeout(finish, waitMs);
         try {
-          if (!("speechSynthesis" in window)) {
-            finish();
-            return;
-          }
-          const t = plainTerm(term);
-          if (!t) {
+          if (!("speechSynthesis" in window) || !t) {
             finish();
             return;
           }
@@ -1022,8 +1019,8 @@
       return { correct, terms };
     }
 
-    function spawnRound() {
-      locked = false;
+    async function spawnRound() {
+      locked = true; // 出現後先鎖住，等題目語音開始／播完再可點
       stopDrift();
       clearBubbles();
       ensureBubblePool();
@@ -1039,7 +1036,6 @@
         els.promptBtn.hidden = false;
         els.promptZhuyin.hidden = true;
         els.cannonCore.textContent = "🔊";
-        speakTerm(currentCorrect);
       } else {
         els.promptBtn.hidden = true;
         els.promptZhuyin.hidden = false;
@@ -1076,6 +1072,12 @@
       });
       updateHud();
       startDrift();
+
+      // 先出現下一題，再念題（與上一題語音錯開）
+      if (playMode === "listen") {
+        await speakTerm(currentCorrect);
+      }
+      locked = false;
     }
 
     async function onPick(item) {
@@ -1085,31 +1087,28 @@
       fireBeamTo(item.el);
       const ok = plainTerm(item.term) === plainTerm(currentCorrect);
 
-      // 語音背景跑，不阻塞解鎖（避免 iPad onend 卡住）
-      const spoken = speakTerm(item.term);
-
       if (ok) {
         item.el.classList.add("correct");
         combo += 1;
         score += 1;
         updateHud();
-        await Promise.race([spoken, new Promise((r) => setTimeout(r, 500))]);
+        // 等答對語音說完，再換下一題、再念下一題
+        await speakTerm(item.term);
         item.el.classList.add("gone");
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 150));
         if (score >= goal) {
           endGame(`完成！分數 ${score}/${goal}，最高連擊 ${combo}`);
           return;
         }
-        spawnRound();
+        await spawnRound();
       } else {
         item.el.classList.add("wrong");
         combo = 0;
         updateHud();
-        // 選錯不換題；短回饋後立刻可再點
-        await new Promise((r) => setTimeout(r, 220));
+        // 選錯：朗讀所點語詞；不換題，語音播完可再點
+        await speakTerm(item.term);
         item.el.classList.remove("wrong");
         locked = false;
-        spoken.catch(() => {});
       }
     }
 
