@@ -9,10 +9,10 @@
  *   4. 再用新的 /exec 網址測試（或同一網址強制重新整理）
  *
  * 部署：網頁應用程式／執行身分「我」／存取權「任何人」
- * 欄位：A 冊別｜B 單元｜C 起未一次正確的語詞
+ * 欄位：A 冊別｜B 單元｜C 遊戲關卡（簡易／進階）｜D 起未一次正確的語詞
  */
 
-var SCRIPT_VER = 3;
+var SCRIPT_VER = 4;
 var SHEET_ID = "10_kyqNggfezzbCTyI2O9yygSQE7luY2BXa1c9C-sgUQ";
 var SHEET_GID = 0;
 
@@ -31,6 +31,7 @@ function doGet(e) {
         action: p.action || "append",
         book: p.book || "",
         unit: p.unit || "",
+        level: p.level || "",
         missed: p.missed || "[]",
         playedAt: p.playedAt || "",
         playMode: p.playMode || "",
@@ -79,8 +80,17 @@ function getTargetSheet_() {
 
 function ensureHeader_(sheet) {
   if (sheet.getLastRow() > 0) return;
-  sheet.getRange(1, 1, 1, 3).setValues([["冊別", "單元", "未一次正確的語詞…"]]);
-  sheet.getRange(1, 1, 1, 3).setFontWeight("bold");
+  sheet
+    .getRange(1, 1, 1, 4)
+    .setValues([["冊別", "單元", "關卡", "未一次正確的語詞…"]]);
+  sheet.getRange(1, 1, 1, 4).setFontWeight("bold");
+}
+
+function levelLabel_(playMode) {
+  var m = String(playMode || "").trim().toLowerCase();
+  if (m === "zhuyin" || m === "進階") return "進階";
+  if (m === "listen" || m === "簡易") return "簡易";
+  return m || "簡易";
 }
 
 function parseMissed_(raw) {
@@ -99,13 +109,15 @@ function parseMissed_(raw) {
 function appendProgress_(data) {
   var book = String((data && data.book) || "").trim();
   var unit = String((data && data.unit) || "").trim();
+  var level = levelLabel_((data && (data.level || data.playMode)) || "");
   var missed = parseMissed_(data && data.missed);
   if (!book && !unit) {
     return { ok: false, error: "缺少冊別／單元" };
   }
   var sheet = getTargetSheet_();
   ensureHeader_(sheet);
-  var row = [book, unit];
+  // A 冊別｜B 單元｜C 關卡｜D 起語詞
+  var row = [book, unit, level];
   for (var i = 0; i < missed.length; i++) {
     var t = String(missed[i] || "").trim();
     if (t) row.push(t);
@@ -120,7 +132,8 @@ function appendProgress_(data) {
   return {
     ok: true,
     row: rowIndex,
-    missedCount: Math.max(0, row.length - 2),
+    level: level,
+    missedCount: Math.max(0, row.length - 3),
     writeMode: "appendRow",
   };
 }

@@ -1597,13 +1597,15 @@
       }
 
       const playedAt = new Date().toISOString();
+      const level = playMode === "zhuyin" ? "進階" : "簡易";
       const payloadObj = {
         action: "append",
         book,
         unit,
+        level,
+        playMode,
         missed,
         playedAt,
-        playMode,
       };
 
       const markOk = (data) => {
@@ -1619,6 +1621,7 @@
         u.searchParams.set("action", "append");
         u.searchParams.set("book", book);
         u.searchParams.set("unit", unit);
+        u.searchParams.set("level", level);
         u.searchParams.set("missed", JSON.stringify(missed));
         u.searchParams.set("playedAt", playedAt);
         u.searchParams.set("playMode", playMode || "");
