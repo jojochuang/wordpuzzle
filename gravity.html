@@ -470,8 +470,8 @@
   <section id="setup" class="screen">
     <div class="setup-card">
       <h1 class="brand">語詞射擊</h1>
-      <p class="brand-sub">像 Quizlet Blast：下方大炮、四顆語詞球一直飄移。簡易聽音選詞；進階看注音選詞。不論對錯，點選後都會朗讀該語詞。</p>
-      <p id="poolStat" class="pool-stat">讀取語詞庫中…</p>
+      <p class="brand-sub">使用「猜字拼圖 → 語詞射擊」帶入本課淺藍（已學可組）語詞。四顆方框飄移；聽音或看注音選詞。答對後會朗讀該語詞再進入下一題。</p>
+      <p id="poolStat" class="pool-stat">讀取本課語詞中…</p>
       <div class="field">
         <label for="playMode">玩法</label>
         <select id="playMode">
@@ -486,17 +486,9 @@
           <option value="yue">廣東話</option>
         </select>
       </div>
-      <div class="field">
-        <label for="goalCount">本局題數</label>
-        <select id="goalCount">
-          <option value="20">20</option>
-          <option value="30">30</option>
-          <option value="50" selected>50</option>
-        </select>
-      </div>
       <div class="setup-actions">
         <button type="button" class="btn btn-primary" id="startBtn" disabled>開始射擊</button>
-        <button type="button" class="btn btn-ghost" id="backPoolBtn">回語詞庫</button>
+        <button type="button" class="btn btn-ghost" id="backPoolBtn">回猜字拼圖</button>
       </div>
       <p id="setupStatus" class="setup-status" role="status"></p>
     </div>
@@ -526,7 +518,7 @@
     <div class="hud-bottom">
       <div class="hud-panel">
         <div id="levelLabel">1</div>
-        <div id="scoreLabel">0/50</div>
+        <div id="scoreLabel">0/0</div>
       </div>
       <div class="hud-panel" style="text-align:right;">
         <div>連擊</div>
@@ -540,14 +532,15 @@
         <p id="overMsg"></p>
         <div class="overlay-actions">
           <button type="button" class="btn btn-primary" id="againBtn">再玩一次</button>
-          <button type="button" class="btn btn-ghost" id="overPoolBtn">回語詞庫</button>
+          <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖</button>
         </div>
       </div>
     </div>
   </section>
 
   <script>
-    const STORAGE_KEY = "wordpuzzle-term-pool";
+    const BLAST_TERMS_KEY = "wordpuzzle-blast-terms-v1";
+    const BLAST_META_KEY = "wordpuzzle-blast-meta-v1";
     const SPEAK_LANG_KEY = "wordpuzzle-speak-lang";
     const BUBBLE_COUNT = 4;
 
@@ -557,7 +550,6 @@
       poolStat: document.getElementById("poolStat"),
       playMode: document.getElementById("playMode"),
       speakLang: document.getElementById("speakLang"),
-      goalCount: document.getElementById("goalCount"),
       startBtn: document.getElementById("startBtn"),
       backPoolBtn: document.getElementById("backPoolBtn"),
       setupStatus: document.getElementById("setupStatus"),
@@ -579,11 +571,14 @@
       overPoolBtn: document.getElementById("overPoolBtn"),
     };
 
-    /** @type {string[]} */
+    /** @type {string[]} 本課全部淺藍語詞（干擾項用） */
     let poolTerms = [];
+    /** @type {string[]} 尚未答對的題 */
+    let remainingTerms = [];
+    let blastMeta = null;
     let playMode = "listen";
     let speakLangMode = "zh";
-    let goal = 50;
+    let goal = 0;
     let score = 0;
     let combo = 0;
     let locked = false;
@@ -605,20 +600,77 @@
     const bubblePool = [];
     const IS_COARSE = matchMedia("(pointer: coarse)").matches;
     // v= 避免瀏覽器／iPad 快取到誤上傳的 correct.mp3
-    const shootAudio = new Audio("sounds/impact-gunshot-pistol.mp3?v=2");
+    const shootAudio = new Audio("sounds/impact-gunshot-pistol.mp3?v=3");
     shootAudio.preload = "auto";
     try {
       shootAudio.load();
     } catch (e) {}
+    let audioCtx = null;
+    let shootBuffer = null;
+    let shootBufferLoading = null;
 
-    function playShootSound() {
-      // 不要 cloneNode：iPad 上會累積 Audio 導致記憶體暴衝閃退
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+      }
+      return audioCtx;
+    }
+
+    async function ensureShootBuffer() {
+      if (shootBuffer) return shootBuffer;
+      if (shootBufferLoading) return shootBufferLoading;
+      const ctx = getAudioCtx();
+      if (!ctx) return null;
+      shootBufferLoading = (async () => {
+        const res = await fetch("sounds/impact-gunshot-pistol.mp3?v=3", { cache: "force-cache" });
+        const arr = await res.arrayBuffer();
+        shootBuffer = await ctx.decodeAudioData(arr.slice(0));
+        return shootBuffer;
+      })()
+        .catch((e) => {
+          console.warn("射擊音 WebAudio 載入失敗", e);
+          shootBuffer = null;
+          return null;
+        })
+        .finally(() => {
+          shootBufferLoading = null;
+        });
+      return shootBufferLoading;
+    }
+
+    function playShootViaHtmlAudio() {
       try {
         shootAudio.pause();
         shootAudio.currentTime = 0;
+        shootAudio.volume = 1;
         const p = shootAudio.play();
         if (p && typeof p.catch === "function") p.catch(() => {});
       } catch (e) {}
+    }
+
+    function playShootSound() {
+      // Web Audio 在 iPad 上比 HTMLAudio 重播可靠；失敗再退回
+      try {
+        const ctx = getAudioCtx();
+        if (ctx && ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+        if (ctx && shootBuffer) {
+          const src = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          gain.gain.value = 1.15;
+          src.buffer = shootBuffer;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+          return;
+        }
+        // buffer 尚未就緒：邊載邊用 HTMLAudio，並預載下次
+        ensureShootBuffer();
+      } catch (e) {}
+      playShootViaHtmlAudio();
     }
 
     function cacheArenaSize() {
@@ -697,24 +749,39 @@
       }
     }
 
-    function loadPoolTerms() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(parsed)) return [];
-        const out = [];
-        const seen = new Set();
-        for (const t of parsed) {
-          if (!t) continue;
-          const k = plainTerm(t);
-          if (!k || seen.has(k)) continue;
-          seen.add(k);
-          out.push(String(t));
-        }
-        return out;
-      } catch (e) {
-        return [];
+    function normalizeTermList(parsed) {
+      if (!Array.isArray(parsed)) return [];
+      const out = [];
+      const seen = new Set();
+      for (const t of parsed) {
+        if (!t) continue;
+        const k = plainTerm(t);
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        out.push(String(t));
       }
+      return out;
+    }
+
+    function readJsonStorage(key) {
+      try {
+        const s = sessionStorage.getItem(key);
+        if (s) return JSON.parse(s);
+      } catch (e) {}
+      try {
+        const s = localStorage.getItem(key);
+        if (s) return JSON.parse(s);
+      } catch (e) {}
+      return null;
+    }
+
+    function loadBlastTerms() {
+      return normalizeTermList(readJsonStorage(BLAST_TERMS_KEY));
+    }
+
+    function loadBlastMeta() {
+      const meta = readJsonStorage(BLAST_META_KEY);
+      return meta && typeof meta === "object" ? meta : null;
     }
 
     function shuffle(arr) {
@@ -898,8 +965,8 @@
     function updateHud() {
       const pct = goal ? Math.min(100, (score / goal) * 100) : 0;
       els.progressFill.style.width = pct + "%";
-      els.roundNum.textContent = String(Math.min(score, goal));
-      els.levelLabel.textContent = String(1 + Math.floor(score / 10));
+      els.roundNum.textContent = String(score);
+      els.levelLabel.textContent = `剩 ${remainingTerms.length}`;
       els.scoreLabel.textContent = `${score}/${goal}`;
       const onN = Math.min(5, combo);
       if (!els.comboBar.childElementCount) {
@@ -1080,16 +1147,16 @@
     }
 
     function pickRoundTerms() {
-      if (poolTerms.length < 2) return null;
-      const shuffled = shuffle(poolTerms);
-      const correct = shuffled[0];
-      const distractors = shuffled
-        .slice(1)
-        .filter((t) => plainTerm(t) !== plainTerm(correct))
+      if (remainingTerms.length < 1 || poolTerms.length < 2) return null;
+      const correct = shuffle(remainingTerms)[0];
+      const correctKey = plainTerm(correct);
+      const distractors = shuffle(poolTerms)
+        .filter((t) => plainTerm(t) !== correctKey)
         .slice(0, BUBBLE_COUNT - 1);
       // 不足 4 個時重複填，仍保證有正確答案
-      while (distractors.length < BUBBLE_COUNT - 1 && shuffled.length > 1) {
-        distractors.push(shuffled[1 + (distractors.length % (shuffled.length - 1))]);
+      while (distractors.length < BUBBLE_COUNT - 1 && poolTerms.length > 1) {
+        const fill = poolTerms.find((t) => plainTerm(t) !== correctKey) || poolTerms[0];
+        distractors.push(fill);
       }
       const terms = shuffle([correct, ...distractors].slice(0, BUBBLE_COUNT));
       return { correct, terms };
@@ -1167,13 +1234,15 @@
         item.el.classList.add("correct");
         combo += 1;
         score += 1;
+        const hitKey = plainTerm(item.term);
+        remainingTerms = remainingTerms.filter((t) => plainTerm(t) !== hitKey);
         updateHud();
         // 等答對語音說完，再換下一題、再念下一題
         await speakTerm(item.term);
         item.el.classList.add("gone");
         await new Promise((r) => setTimeout(r, 150));
-        if (score >= goal) {
-          endGame(`完成！分數 ${score}/${goal}，最高連擊 ${combo}`);
+        if (!remainingTerms.length) {
+          endGame(`完成！答對全部 ${goal} 個語詞，最高連擊 ${combo}`);
           return;
         }
         await spawnRound();
@@ -1199,8 +1268,8 @@
         shootAudio.pause();
       } catch (e) {}
       clearBubbles();
-      els.overTitle.textContent = score >= goal ? "通關！" : "本局結束";
-      els.overMsg.textContent = msg || `分數 ${score}/${goal}`;
+      els.overTitle.textContent = remainingTerms.length === 0 && goal > 0 ? "通關！" : "本局結束";
+      els.overMsg.textContent = msg || `答對 ${score}/${goal}`;
       els.overOverlay.hidden = false;
     }
 
@@ -1219,17 +1288,36 @@
 
     function startGame() {
       if (poolTerms.length < 2) {
-        els.setupStatus.textContent = "至少需要 2 個語詞。請先在猜字拼圖加入語詞庫。";
+        els.setupStatus.textContent = "至少需要 2 個語詞。請從猜字拼圖課次按「語詞射擊」帶入。";
         return;
       }
       playMode = els.playMode.value === "zhuyin" ? "zhuyin" : "listen";
       speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
-      goal = parseInt(els.goalCount.value, 10) || 50;
+      remainingTerms = poolTerms.slice();
+      goal = remainingTerms.length;
       try {
         localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
       } catch (e) {}
       // iOS：在使用者手勢內預熱音效；不要 cancel 空語音（會弄壞引擎）
       try {
+        const ctx = getAudioCtx();
+        if (ctx && ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+        ensureShootBuffer().then((buf) => {
+          // 解碼完成後靜音播一下，確認管線通
+          if (!buf || !ctx) return;
+          try {
+            const src = ctx.createBufferSource();
+            const gain = ctx.createGain();
+            gain.gain.value = 0.0001;
+            src.buffer = buf;
+            src.connect(gain);
+            gain.connect(ctx.destination);
+            src.start(0);
+          } catch (e) {}
+        });
+        shootAudio.volume = 1;
         shootAudio.play().then(() => {
           shootAudio.pause();
           shootAudio.currentTime = 0;
@@ -1253,15 +1341,25 @@
     }
 
     function preparePool() {
-      poolTerms = loadPoolTerms();
+      poolTerms = loadBlastTerms();
+      blastMeta = loadBlastMeta();
+      remainingTerms = poolTerms.slice();
+      goal = poolTerms.length;
       if (!poolTerms.length) {
         els.poolStat.innerHTML =
-          "語詞庫是空的。請先在猜字拼圖的「常用語詞」點選語詞加入語詞庫。";
+          "尚未帶入本課語詞。請先在<strong>猜字拼圖</strong>進入課次，按「語詞射擊」——會自動套用該課待選語詞裡的淺藍（已學可組）語詞。";
         els.startBtn.disabled = true;
         return;
       }
-      els.poolStat.innerHTML = `語詞庫有 <strong>${poolTerms.length}</strong> 個語詞，可直接開打。`;
+      const lesson =
+        blastMeta && (blastMeta.unitName || blastMeta.bookName)
+          ? `（${[blastMeta.bookName, blastMeta.unitName].filter(Boolean).join(" · ")}）`
+          : "";
+      els.poolStat.innerHTML = `本課淺藍語詞 <strong>${poolTerms.length}</strong> 個${lesson}，全部納入本局。`;
       els.startBtn.disabled = poolTerms.length < 2;
+      if (poolTerms.length < 2) {
+        els.setupStatus.textContent = "至少需要 2 個語詞才能開始。";
+      }
     }
 
     try {
@@ -1270,19 +1368,28 @@
     } catch (e) {}
     if (els.speakLang) els.speakLang.value = speakLangMode;
 
+    function goBackToTeach() {
+      const q = new URLSearchParams(location.search);
+      const book = (blastMeta && blastMeta.bookId) || q.get("book") || "";
+      const lesson = blastMeta && Number.isFinite(blastMeta.unitIndex)
+        ? blastMeta.unitIndex + 1
+        : parseInt(q.get("lesson") || "0", 10) || 0;
+      if (book && lesson > 0) {
+        window.location.href = `index.html?book=${encodeURIComponent(book)}&lesson=${lesson}`;
+        return;
+      }
+      window.location.href = "index.html";
+    }
+
     els.startBtn.addEventListener("click", startGame);
-    els.backPoolBtn.addEventListener("click", () => {
-      window.location.href = "term-pool.html";
-    });
-    els.overPoolBtn.addEventListener("click", () => {
-      window.location.href = "term-pool.html";
-    });
+    els.backPoolBtn.addEventListener("click", goBackToTeach);
+    els.overPoolBtn.addEventListener("click", goBackToTeach);
     els.againBtn.addEventListener("click", () => {
       els.overOverlay.hidden = true;
       startGame();
     });
     els.quitBtn.addEventListener("click", () => {
-      endGame(`主動結束。分數 ${score}/${goal}`);
+      endGame(`主動結束。答對 ${score}/${goal}，尚餘 ${remainingTerms.length} 個`);
     });
     els.promptBtn.addEventListener("click", () => {
       if (currentCorrect) speakTerm(currentCorrect);

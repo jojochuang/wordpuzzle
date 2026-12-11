@@ -119,6 +119,7 @@
     doneMenuBtn: document.getElementById("done-menu-btn"),
     termPoolBtn: document.getElementById("term-pool-btn"),
     termPoolFab: document.getElementById("term-pool-fab"),
+    blastBtn: document.getElementById("blast-btn"),
     fabStack: document.getElementById("fab-stack"),
     vocabBtn: document.getElementById("vocab-btn"),
     vocabPanel: document.getElementById("vocab-panel"),
@@ -719,6 +720,92 @@
     termPoolWin = window.open(url, "wordpuzzleTermPool");
     if (!termPoolWin) {
       window.alert("瀏覽器擋住新分頁，請允許此網站的彈出式視窗後再試。");
+    }
+  }
+
+  const BLAST_TERMS_KEY = "wordpuzzle-blast-terms-v1";
+  const BLAST_META_KEY = "wordpuzzle-blast-meta-v1";
+  let blastWin = null;
+
+  /** 本課所有生字的「待選語詞」中，淺藍（已學可組）語詞 */
+  async function collectLearnedVocabForUnit(bookId, unitIndex) {
+    await loadVocabTerms();
+    const units = await loadBook(bookId);
+    const unit = units[unitIndex];
+    if (!unit || !unit.chars?.length) return { terms: [], unitName: "" };
+    const learned = await getLearnedCharSet(bookId, unitIndex);
+    const seen = new Set();
+    const out = [];
+    for (const ch of unit.chars) {
+      for (const term of findVocabForChar(ch)) {
+        const key = plainTermKey(term);
+        if (!key || seen.has(key)) continue;
+        if (!isLearnedTerm(term, learned)) continue;
+        seen.add(key);
+        out.push(term);
+      }
+    }
+    out.sort((a, b) => a.localeCompare(b, "zh-Hant"));
+    return { terms: out, unitName: unit.unit || "" };
+  }
+
+  async function openGravityBlast() {
+    const bookId = teachBookId || els.bookSelect.value;
+    const unitIndex = teachUnitIndex;
+    if (!bookId) {
+      window.alert("請先進入課次教學。");
+      return;
+    }
+    if (els.blastBtn) {
+      els.blastBtn.disabled = true;
+      els.blastBtn.textContent = "整理語詞…";
+    }
+    try {
+      const { terms, unitName } = await collectLearnedVocabForUnit(bookId, unitIndex);
+      if (terms.length < 2) {
+        window.alert(
+          "本課淺藍（已學可組）語詞不足 2 個，無法開射擊。請確認常用語詞有載入，或換有更多已學字的課次。"
+        );
+        return;
+      }
+      const book = getBookById(bookId);
+      const meta = {
+        bookId,
+        unitIndex,
+        unitName,
+        bookName: (book && book.name) || bookId,
+        savedAt: Date.now(),
+      };
+      try {
+        sessionStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(terms));
+        sessionStorage.setItem(BLAST_META_KEY, JSON.stringify(meta));
+        localStorage.setItem(BLAST_TERMS_KEY, JSON.stringify(terms));
+        localStorage.setItem(BLAST_META_KEY, JSON.stringify(meta));
+      } catch (e) {
+        console.warn(e);
+      }
+      const url = `gravity.html?book=${encodeURIComponent(bookId)}&lesson=${unitIndex + 1}&t=${Date.now()}`;
+      if (blastWin && !blastWin.closed) {
+        try {
+          blastWin.focus();
+          blastWin.location.href = url;
+          return;
+        } catch (e) {
+          blastWin = null;
+        }
+      }
+      blastWin = window.open(url, "wordpuzzleBlast");
+      if (!blastWin) {
+        window.alert("瀏覽器擋住新分頁，請允許此網站的彈出式視窗後再試。");
+      }
+    } catch (err) {
+      console.error(err);
+      window.alert("整理語詞失敗，請稍後再試。");
+    } finally {
+      if (els.blastBtn) {
+        els.blastBtn.disabled = false;
+        els.blastBtn.textContent = "語詞射擊";
+      }
     }
   }
 
@@ -1575,6 +1662,11 @@
     els.termPoolBtn.addEventListener("click", openTermPoolPage);
     if (els.termPoolFab) {
       els.termPoolFab.addEventListener("click", openTermPoolPage);
+    }
+    if (els.blastBtn) {
+      els.blastBtn.addEventListener("click", () => {
+        openGravityBlast();
+      });
     }
     els.vocabBtn.addEventListener("click", () => {
       if (els.vocabPanel.hidden) openVocabPanel();
