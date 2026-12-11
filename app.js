@@ -400,6 +400,17 @@
     } catch (e) {}
   }
 
+  function clearMenuQueryFlag() {
+    if (!(window.history && window.history.replaceState)) return;
+    try {
+      const u = new URL(window.location.href);
+      if (!u.searchParams.has("menu") && !u.searchParams.has("setup")) return;
+      u.searchParams.delete("menu");
+      u.searchParams.delete("setup");
+      window.history.replaceState({}, "", u.pathname + u.search + u.hash);
+    } catch (e) {}
+  }
+
   function getBookIdFromQuery() {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -423,6 +434,25 @@
       if (!isNaN(n) && n >= 1) return n;
     } catch (e) {}
     return 0;
+  }
+
+  /** 從射擊／回選單回來：保留冊別單元，不要自動進教學 */
+  function getStayOnMenuFromQuery() {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const v = (p.get("menu") || p.get("setup") || "").toLowerCase();
+      return v === "1" || v === "true" || v === "yes";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function selectUnitFromLesson(lessonOneBased) {
+    if (!currentUnits.length || !(lessonOneBased >= 1)) return -1;
+    const idx = Math.min(lessonOneBased - 1, currentUnits.length - 1);
+    els.unitSelect.value = String(idx);
+    updatePreview();
+    return idx;
   }
 
   async function copyText(text) {
@@ -492,6 +522,11 @@
       delete cache[bookId];
       const units = await loadBook(bookId);
       fillUnitSelect(units);
+      const lesson = getLessonFromQuery();
+      if (lesson >= 1 && units.length) {
+        selectUnitFromLesson(lesson);
+        syncBookQuery(bookId, lesson);
+      }
       setStatus(units.length ? "" : "此冊找不到生字資料");
     } catch (err) {
       console.error(err);
@@ -792,6 +827,10 @@
         bookName: (book && book.name) || bookId,
         savedAt: Date.now(),
       };
+      if (book && book.custom) {
+        meta.sheetId = book.sheetId;
+        meta.gid = normalizeGid(book.gid);
+      }
       try {
         // localStorage 跨分頁共享；session 只作同頁備援，並先清掉以免舊課殘留
         sessionStorage.removeItem(BLAST_TERMS_KEY);
@@ -1242,6 +1281,7 @@
     teachUnitIndex = unitIndex;
     learnedCharCache = null;
     learnedCharCacheKey = "";
+    clearMenuQueryFlag();
 
     queue = shuffle(unit.chars);
     index = 0;
@@ -1330,6 +1370,19 @@
     if (els.fabStack) els.fabStack.hidden = true;
     closeVocabPanel();
     nextBusy = false;
+    // 回選單時固定顯示剛教的冊／單元
+    const bookId = teachBookId || els.bookSelect.value;
+    const unitIdx = Number.isFinite(teachUnitIndex) ? teachUnitIndex : Number(els.unitSelect.value);
+    if (bookId && els.bookSelect.value !== bookId) {
+      els.bookSelect.value = bookId;
+    }
+    if (currentUnits.length && Number.isFinite(unitIdx) && unitIdx >= 0) {
+      els.unitSelect.value = String(Math.min(unitIdx, currentUnits.length - 1));
+      updatePreview();
+      syncBookQuery(bookId, unitIdx + 1);
+      const unit = currentUnits[Number(els.unitSelect.value)];
+      if (unit) setStatus(`目前單元：${unit.unit}`);
+    }
     await leaveFullscreen();
   }
 
@@ -1660,7 +1713,13 @@
 
   function bindEvents() {
     els.bookSelect.addEventListener("change", refreshCurrentBook);
-    els.unitSelect.addEventListener("change", updatePreview);
+    els.unitSelect.addEventListener("change", () => {
+      updatePreview();
+      const idx = Number(els.unitSelect.value);
+      if (Number.isFinite(idx) && idx >= 0) {
+        syncBookQuery(els.bookSelect.value, idx + 1);
+      }
+    });
     els.startBtn.addEventListener("click", enterTeach);
     els.reloadBtn.addEventListener("click", async () => {
       Object.keys(cache).forEach((k) => delete cache[k]);
@@ -1764,11 +1823,21 @@
     fillBookSelect(fromQuery);
     await refreshCurrentBook();
 
-    // ?book=book1&lesson=1 或 ?sheet_id=…&lesson=1 → 直接進入該課教學
     const lesson = getLessonFromQuery();
+    const stayOnMenu = getStayOnMenuFromQuery();
     if (lesson >= 1 && currentUnits.length) {
-      const idx = Math.min(lesson - 1, currentUnits.length - 1);
-      await startUnitAt(idx, { requestFs: false });
+      const idx = selectUnitFromLesson(lesson);
+      syncBookQuery(els.bookSelect.value, lesson);
+      if (stayOnMenu) {
+        // 從射擊回來：留在首頁選單，冊別／單元已選好
+        const unit = currentUnits[idx];
+        if (unit) {
+          setStatus(`已回到選單（${els.bookSelect.selectedOptions[0]?.textContent || ""} · ${unit.unit}）`);
+        }
+      } else {
+        // ?book=book1&lesson=1 → 直接進入該課教學
+        await startUnitAt(idx, { requestFs: false });
+      }
     }
   }
 

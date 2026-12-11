@@ -1573,7 +1573,23 @@
     if (els.speakLang) els.speakLang.value = speakLangMode;
 
     function goBackToHome() {
-      window.location.href = "index.html";
+      const meta = blastMeta || loadBlastMeta();
+      const q = new URLSearchParams(location.search);
+      const params = new URLSearchParams();
+      params.set("menu", "1");
+      const bookId = (meta && meta.bookId) || q.get("book") || "";
+      const lesson =
+        meta && Number.isFinite(Number(meta.unitIndex))
+          ? Number(meta.unitIndex) + 1
+          : parseInt(q.get("lesson") || "0", 10) || 0;
+      if (meta && meta.sheetId) {
+        params.set("sheet_id", meta.sheetId);
+        params.set("gid", meta.gid != null ? String(meta.gid) : "0");
+      } else if (bookId) {
+        params.set("book", bookId);
+      }
+      if (lesson >= 1) params.set("lesson", String(lesson));
+      window.location.href = `index.html?${params.toString()}`;
     }
 
     try {
