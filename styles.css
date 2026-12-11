@@ -325,6 +325,15 @@ select:disabled {
   font-size: 0.92rem;
 }
 
+.next-btn-group {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.next-btn-group .btn {
+  width: 100%;
+}
+
 .auto-reveal-group {
   display: grid;
   gap: 0.35rem;

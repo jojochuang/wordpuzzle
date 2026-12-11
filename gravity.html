@@ -516,7 +516,7 @@
       </div>
       <div class="setup-actions">
         <button type="button" class="btn btn-primary" id="startBtn" disabled>開始射擊</button>
-        <button type="button" class="btn btn-ghost" id="backPoolBtn">回猜字拼圖</button>
+        <button type="button" class="btn btn-ghost" id="backPoolBtn">回猜字拼圖首頁</button>
       </div>
       <p id="setupStatus" class="setup-status" role="status"></p>
     </div>
@@ -565,7 +565,7 @@
           <button type="button" class="btn btn-primary" id="resumeBtn">重回遊戲繼續</button>
           <button type="button" class="btn btn-soft" id="listenModeBtn">簡易遊戲</button>
           <button type="button" class="btn btn-soft" id="zhuyinModeBtn">進階遊戲</button>
-          <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖</button>
+          <button type="button" class="btn btn-ghost" id="overPoolBtn">回猜字拼圖首頁</button>
         </div>
       </div>
     </div>
@@ -1526,16 +1526,7 @@
     } catch (e) {}
     if (els.speakLang) els.speakLang.value = speakLangMode;
 
-    function goBackToTeach() {
-      const q = new URLSearchParams(location.search);
-      const book = (blastMeta && blastMeta.bookId) || q.get("book") || "";
-      const lesson = blastMeta && Number.isFinite(blastMeta.unitIndex)
-        ? blastMeta.unitIndex + 1
-        : parseInt(q.get("lesson") || "0", 10) || 0;
-      if (book && lesson > 0) {
-        window.location.href = `index.html?book=${encodeURIComponent(book)}&lesson=${lesson}`;
-        return;
-      }
+    function goBackToHome() {
       window.location.href = "index.html";
     }
 
@@ -1546,8 +1537,8 @@
     syncSfxToggleUi();
 
     els.startBtn.addEventListener("click", () => startGame());
-    els.backPoolBtn.addEventListener("click", goBackToTeach);
-    els.overPoolBtn.addEventListener("click", goBackToTeach);
+    els.backPoolBtn.addEventListener("click", goBackToHome);
+    els.overPoolBtn.addEventListener("click", goBackToHome);
     els.resumeBtn.addEventListener("click", resumeGame);
     els.listenModeBtn.addEventListener("click", () => {
       els.overOverlay.hidden = true;

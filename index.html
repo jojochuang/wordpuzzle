@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=34" />
+  <link rel="stylesheet" href="styles.css?v=35" />
 </head>
 <body>
   <div class="bg-wash" aria-hidden="true"></div>
@@ -41,6 +41,9 @@
       <div class="setup-actions">
         <button id="start-btn" class="btn btn-primary" type="button" disabled>
           開始教學（全螢幕）
+        </button>
+        <button id="home-blast-btn" class="btn btn-soft" type="button" title="用目前選取課次的淺藍語詞玩射擊">
+          射擊遊戲
         </button>
         <button id="custom-sheet-btn" class="btn btn-soft" type="button" title="自製試算表與專屬上課連結">自製內容</button>
         <button id="reload-btn" class="btn btn-ghost" type="button">重新載入試算表</button>
@@ -118,7 +121,10 @@
       </div>
 
       <aside class="teach-actions" aria-label="教學操作">
-        <button id="next-btn" class="btn btn-primary" type="button">下一字</button>
+        <div class="next-btn-group">
+          <button id="auto-next-btn" class="btn btn-primary" type="button">自動下一字</button>
+          <button id="manual-next-btn" class="btn btn-soft" type="button">手動下一字</button>
+        </div>
         <button id="reveal-btn" class="btn btn-soft" type="button">全部揭開</button>
         <div class="auto-reveal-group">
           <button id="auto-reveal-btn" class="btn btn-soft" type="button">自動依序揭開</button>
@@ -180,6 +186,6 @@
     </aside>
   </section>
 
-  <script src="app.js?v=42"></script>
+  <script src="app.js?v=43"></script>
 </body>
 </html>

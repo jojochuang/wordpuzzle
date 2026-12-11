@@ -106,7 +106,8 @@
     autoRevealBtn: document.getElementById("auto-reveal-btn"),
     stopAutoBtn: document.getElementById("stop-auto-btn"),
     revealSpeed: document.getElementById("reveal-speed"),
-    nextBtn: document.getElementById("next-btn"),
+    autoNextBtn: document.getElementById("auto-next-btn"),
+    manualNextBtn: document.getElementById("manual-next-btn"),
     menuBtn: document.getElementById("menu-btn"),
     exitBtn: document.getElementById("exit-btn"),
     answerToast: document.getElementById("answer-toast"),
@@ -120,6 +121,7 @@
     termPoolBtn: document.getElementById("term-pool-btn"),
     termPoolFab: document.getElementById("term-pool-fab"),
     blastBtn: document.getElementById("blast-btn"),
+    homeBlastBtn: document.getElementById("home-blast-btn"),
     fabStack: document.getElementById("fab-stack"),
     vocabBtn: document.getElementById("vocab-btn"),
     vocabPanel: document.getElementById("vocab-panel"),
@@ -749,17 +751,33 @@
     return { terms: out, unitName: unit.unit || "" };
   }
 
+  function setBlastBusy(busy) {
+    const buttons = [els.blastBtn, els.homeBlastBtn].filter(Boolean);
+    for (const btn of buttons) {
+      btn.disabled = !!busy;
+      if (btn === els.blastBtn) {
+        btn.textContent = busy ? "整理語詞…" : "語詞射擊";
+      } else if (btn === els.homeBlastBtn) {
+        btn.textContent = busy ? "整理語詞…" : "射擊遊戲";
+      }
+    }
+  }
+
   async function openGravityBlast() {
-    const bookId = teachBookId || els.bookSelect.value;
-    const unitIndex = teachUnitIndex;
+    const inTeach = !els.teach.hidden;
+    const bookId = (inTeach && teachBookId) || els.bookSelect.value;
+    const unitIndex = inTeach
+      ? teachUnitIndex
+      : Number(els.unitSelect.value);
     if (!bookId) {
-      window.alert("請先進入課次教學。");
+      window.alert("請先選擇冊別與單元。");
       return;
     }
-    if (els.blastBtn) {
-      els.blastBtn.disabled = true;
-      els.blastBtn.textContent = "整理語詞…";
+    if (!Number.isFinite(unitIndex) || unitIndex < 0) {
+      window.alert("請先選擇單元。");
+      return;
     }
+    setBlastBusy(true);
     try {
       const { terms, unitName } = await collectLearnedVocabForUnit(bookId, unitIndex);
       if (terms.length < 2) {
@@ -802,10 +820,7 @@
       console.error(err);
       window.alert("整理語詞失敗，請稍後再試。");
     } finally {
-      if (els.blastBtn) {
-        els.blastBtn.disabled = false;
-        els.blastBtn.textContent = "語詞射擊";
-      }
+      setBlastBusy(false);
     }
   }
 
@@ -1191,7 +1206,13 @@
     buildTiles();
     updateHint();
     els.teachProgress.textContent = `${index + 1} / ${queue.length}`;
-    els.nextBtn.textContent = index + 1 >= queue.length ? "完成" : "下一字";
+    const atEnd = index + 1 >= queue.length;
+    if (els.autoNextBtn) {
+      els.autoNextBtn.textContent = atEnd ? "自動完成" : "自動下一字";
+    }
+    if (els.manualNextBtn) {
+      els.manualNextBtn.textContent = atEnd ? "手動完成" : "手動下一字";
+    }
     if (!els.vocabPanel.hidden) {
       openVocabPanel();
     }
@@ -1344,7 +1365,12 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function handleNextOrFinish() {
+  /**
+   * @param {{ autoRevealNext?: boolean }} [opts]
+   * autoRevealNext：換下一字後是否自動依序揭開（自動下一字＝true，手動下一字＝false）
+   */
+  async function handleNextOrFinish(opts = {}) {
+    const autoRevealNext = opts.autoRevealNext !== false;
     if (nextBusy || els.teach.hidden) return;
     nextBusy = true;
     stopAutoReveal();
@@ -1362,7 +1388,7 @@
       } else {
         index += 1;
         showChar(queue[index]);
-        autoRevealSequential();
+        if (autoRevealNext) autoRevealSequential();
       }
     } finally {
       nextBusy = false;
@@ -1644,7 +1670,16 @@
     if (els.stopAutoBtn) {
       els.stopAutoBtn.addEventListener("click", stopAutoReveal);
     }
-    els.nextBtn.addEventListener("click", handleNextOrFinish);
+    if (els.autoNextBtn) {
+      els.autoNextBtn.addEventListener("click", () => {
+        handleNextOrFinish({ autoRevealNext: true });
+      });
+    }
+    if (els.manualNextBtn) {
+      els.manualNextBtn.addEventListener("click", () => {
+        handleNextOrFinish({ autoRevealNext: false });
+      });
+    }
     els.menuBtn.addEventListener("click", exitTeach);
     els.exitBtn.addEventListener("click", toggleFullscreen);
     els.prevUnitBtn.addEventListener("click", () => {
@@ -1665,6 +1700,11 @@
     }
     if (els.blastBtn) {
       els.blastBtn.addEventListener("click", () => {
+        openGravityBlast();
+      });
+    }
+    if (els.homeBlastBtn) {
+      els.homeBlastBtn.addEventListener("click", () => {
         openGravityBlast();
       });
     }
@@ -1693,7 +1733,9 @@
           pick.click();
         }
       } else if (e.key === "n" || e.key === "N" || e.key === "ArrowRight") {
-        handleNextOrFinish();
+        handleNextOrFinish({ autoRevealNext: true });
+      } else if (e.key === "m" || e.key === "M") {
+        handleNextOrFinish({ autoRevealNext: false });
       } else if (e.key === "a" || e.key === "A") {
         autoRevealSequential();
       } else if (e.key === "r" || e.key === "R") {
