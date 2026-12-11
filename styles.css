@@ -921,7 +921,8 @@ select:disabled {
   color: var(--ink);
 }
 .custom-sheet-dialog-body textarea,
-.custom-sheet-dialog-body input[type="number"] {
+.custom-sheet-dialog-body input[type="number"],
+.custom-sheet-dialog-body input[type="text"] {
   width: 100%;
   margin: 8px 0 12px;
   padding: 10px 12px;

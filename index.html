@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=35" />
+  <link rel="stylesheet" href="styles.css?v=36" />
 </head>
 <body>
   <div class="bg-wash" aria-hidden="true"></div>
@@ -76,6 +76,8 @@
         </ol>
         <label for="custom-sheet-url"><strong>貼上你的試算表網址</strong></label>
         <textarea id="custom-sheet-url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" spellcheck="false"></textarea>
+        <label for="custom-sheet-name"><strong>新冊別名稱</strong>（加入選單後會顯示在冊別下拉選單）</label>
+        <input type="text" id="custom-sheet-name" placeholder="例如：自製一冊、補救班甲組" autocomplete="off" maxlength="40" />
         <label for="custom-sheet-lesson"><strong>預設開啟第幾單元</strong>（依列順序，從 1 起算）</label>
         <input type="number" id="custom-sheet-lesson" min="1" value="1" />
         <p class="custom-sheet-dialog-hint">若網址中沒有 gid，會使用第一個工作表（gid=0）。</p>
@@ -186,6 +188,6 @@
     </aside>
   </section>
 
-  <script src="app.js?v=46"></script>
+  <script src="app.js?v=47"></script>
 </body>
 </html>

@@ -1620,6 +1620,7 @@
     const closeBtn = document.getElementById("custom-sheet-dialog-close");
     const backdrop = document.getElementById("custom-sheet-dialog-backdrop");
     const pasteEl = document.getElementById("custom-sheet-url");
+    const nameEl = document.getElementById("custom-sheet-name");
     const lessonEl = document.getElementById("custom-sheet-lesson");
     const genBtn = document.getElementById("custom-sheet-gen-btn");
     const addBtn = document.getElementById("custom-sheet-add-btn");
@@ -1662,10 +1663,12 @@
       const gidParsed = extractGidFromUrl(raw) || "0";
       let lessonNum = parseInt(lessonEl && lessonEl.value ? lessonEl.value : "1", 10);
       if (isNaN(lessonNum) || lessonNum < 1) lessonNum = 1;
+      const title = ((nameEl && nameEl.value) || "").trim();
       return {
         sid,
         gidParsed,
         lessonNum,
+        title,
         shareUrl: buildCustomShareUrl(sid, gidParsed, lessonNum),
       };
     }
@@ -1697,9 +1700,14 @@
         showErr("");
         const parsed = parsePaste();
         if (!parsed) return;
+        if (!parsed.title) {
+          showErr("請輸入新冊別名稱，方便在選單辨識。");
+          if (nameEl) nameEl.focus();
+          return;
+        }
         if (outEl) outEl.value = parsed.shareUrl;
         if (resultBox) resultBox.classList.add("show");
-        const bookId = upsertAddedSheet(parsed.sid, parsed.gidParsed, "自訂試算表");
+        const bookId = upsertAddedSheet(parsed.sid, parsed.gidParsed, parsed.title);
         fillBookSelect(bookId);
         showDialog(false);
         if (window.history && window.history.replaceState) {
@@ -1716,7 +1724,7 @@
           updatePreview();
           syncBookQuery(bookId, parsed.lessonNum);
         }
-        setStatus("已加入自製內容");
+        setStatus(`已加入選單：${parsed.title}`);
       });
 
     copyBtn &&

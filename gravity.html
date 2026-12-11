@@ -1453,12 +1453,40 @@
       return Number.isFinite(idx) && Number.isFinite(total) && idx + 1 < total;
     }
 
+    function normalizeScriptUrl(raw) {
+      let u = String(raw || "").trim();
+      if (!u) return "";
+      u = u.split(/[?#]/)[0];
+      u = u.replace(/\/dev\/?$/, "/exec");
+      if (/script\.google\.com\/macros\/s\/[^/]+$/i.test(u)) u += "/exec";
+      return u;
+    }
+
     function getProgressScriptUrl() {
       try {
         const saved = localStorage.getItem(BLAST_PROGRESS_SCRIPT_KEY);
-        if (saved && /^https:\/\//.test(saved)) return saved.trim();
+        const n = normalizeScriptUrl(saved);
+        if (n && /^https:\/\//.test(n)) return n;
       } catch (e) {}
-      return BLAST_PROGRESS_SCRIPT_URL_DEFAULT || "";
+      return normalizeScriptUrl(BLAST_PROGRESS_SCRIPT_URL_DEFAULT) || "";
+    }
+
+    function askProgressScriptUrl(prefill) {
+      const pasted = window.prompt(
+        "請貼上 Apps Script「網頁應用程式」網址（須為 …/macros/s/…/exec；存取權選「任何人」）：\n" +
+          BLAST_PROGRESS_SHEET_URL,
+        prefill || getProgressScriptUrl() || ""
+      );
+      if (!pasted) return "";
+      const n = normalizeScriptUrl(pasted);
+      if (!/^https:\/\/script\.google\.com\/macros\/s\//i.test(n) || !/\/exec$/i.test(n)) {
+        window.alert("網址格式不對。請用部署後的 /exec 網址，不要用試算表網址或 /dev。");
+        return "";
+      }
+      try {
+        localStorage.setItem(BLAST_PROGRESS_SCRIPT_KEY, n);
+      } catch (e) {}
+      return n;
     }
 
     function endGame(msg, opts = {}) {
@@ -1544,64 +1572,145 @@
     async function exportProgressToSheet() {
       const meta = blastMeta || loadBlastMeta();
       const book = (meta && (meta.bookName || meta.bookId)) || "（未知名冊）";
-      const unit = (meta && meta.unitName) || `第${(meta && meta.unitIndex != null ? meta.unitIndex + 1 : "?")}單元`;
+      const unit =
+        (meta && meta.unitName) ||
+        `第${meta && meta.unitIndex != null ? meta.unitIndex + 1 : "?"}單元`;
       const missed = missedEver.map((t) => plainTerm(t)).filter(Boolean);
-      const scriptUrl = getProgressScriptUrl();
-      if (els.exportStatus) {
-        els.exportStatus.textContent = "";
-      }
-      if (!scriptUrl) {
-        const pasted = window.prompt(
-          "尚未設定匯出網址。請先在進度試算表部署 apps-script/BlastProgress.gs（網頁應用程式／任何人），然後貼上部署網址：\n" +
-            BLAST_PROGRESS_SHEET_URL,
-          ""
-        );
-        if (!pasted || !/^https:\/\//.test(pasted.trim())) {
+      if (els.exportStatus) els.exportStatus.textContent = "";
+
+      let url = getProgressScriptUrl();
+      if (!url) {
+        url = askProgressScriptUrl("");
+        if (!url) {
           if (els.exportStatus) {
             els.exportStatus.textContent = "已取消。請部署 Apps Script 後再匯出。";
           }
           return;
         }
-        try {
-          localStorage.setItem(BLAST_PROGRESS_SCRIPT_KEY, pasted.trim());
-        } catch (e) {}
       }
-      const url = getProgressScriptUrl();
-      if (!url) return;
+
       if (els.exportProgressBtn) els.exportProgressBtn.disabled = true;
       if (els.exportStatus) {
         els.exportStatus.textContent = missed.length
           ? `寫入中…（未一次正確 ${missed.length} 個）`
           : "寫入中…（本課全部一次正確）";
       }
-      try {
-        const payload = JSON.stringify({
-          action: "append",
-          book,
-          unit,
-          missed,
-          playedAt: new Date().toISOString(),
-          playMode,
-        });
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: payload,
+
+      const playedAt = new Date().toISOString();
+      const payloadObj = {
+        action: "append",
+        book,
+        unit,
+        missed,
+        playedAt,
+        playMode,
+      };
+
+      const markOk = (data) => {
+        if (els.exportStatus) {
+          els.exportStatus.innerHTML = `已寫入試算表第 ${
+            (data && data.row) || "?"
+          } 列。<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">開啟進度表</a>`;
+        }
+      };
+
+      const tryGet = async () => {
+        const u = new URL(url);
+        u.searchParams.set("action", "append");
+        u.searchParams.set("book", book);
+        u.searchParams.set("unit", unit);
+        u.searchParams.set("missed", JSON.stringify(missed));
+        u.searchParams.set("playedAt", playedAt);
+        u.searchParams.set("playMode", playMode || "");
+        const res = await fetch(u.toString(), {
+          method: "GET",
           redirect: "follow",
+          credentials: "omit",
         });
         const rawText = await res.text();
         const data = parseAppsScriptJson(rawText);
         if (!data || data.ok === false) {
-          throw new Error((data && data.error) || "寫入失敗，請確認 Apps Script 已部署且允許任何人存取");
+          throw new Error((data && data.error) || `GET 寫入失敗（HTTP ${res.status}）`);
+        }
+        return data;
+      };
+
+      const tryPost = async () => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payloadObj),
+          redirect: "follow",
+          credentials: "omit",
+        });
+        const rawText = await res.text();
+        const data = parseAppsScriptJson(rawText);
+        if (!data || data.ok === false) {
+          throw new Error((data && data.error) || `POST 寫入失敗（HTTP ${res.status}）`);
+        }
+        return data;
+      };
+
+      try {
+        // Apps Script 用 GET 較不易觸發 Failed to fetch（CORS／轉址）
+        let data = null;
+        let lastErr = null;
+        try {
+          data = await tryGet();
+        } catch (e1) {
+          lastErr = e1;
+          try {
+            data = await tryPost();
+          } catch (e2) {
+            lastErr = e2;
+          }
+        }
+        if (data) {
+          markOk(data);
+          return;
+        }
+
+        // 最後手段：no-cors 送出（無法讀回應，請人工確認試算表）
+        try {
+          await fetch(url, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payloadObj),
+          });
+          if (els.exportStatus) {
+            els.exportStatus.innerHTML = `已送出（瀏覽器無法確認結果）。請<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">打開進度表</a>查看是否新增一列。`;
+          }
+          return;
+        } catch (e3) {
+          lastErr = e3;
+        }
+
+        const msg = String((lastErr && lastErr.message) || lastErr || "");
+        const isFetchFail = /failed to fetch|networkerror|load failed/i.test(msg);
+        if (isFetchFail) {
+          const retry = window.confirm(
+            "連線失敗（Failed to fetch）。常見原因：\n" +
+              "1. 尚未部署，或貼的不是 /exec 網址\n" +
+              "2. 存取權不是「任何人」\n" +
+              "3. 改過程式後沒有「新版本」重新部署\n\n" +
+              "要重新貼上部署網址嗎？"
+          );
+          if (retry) {
+            try {
+              localStorage.removeItem(BLAST_PROGRESS_SCRIPT_KEY);
+            } catch (e) {}
+            const next = askProgressScriptUrl("");
+            if (next) {
+              if (els.exportProgressBtn) els.exportProgressBtn.disabled = false;
+              return exportProgressToSheet();
+            }
+          }
         }
         if (els.exportStatus) {
-          els.exportStatus.innerHTML = `已寫入試算表第 ${data.row || "?"} 列。<a href="${BLAST_PROGRESS_SHEET_URL}" target="_blank" rel="noopener">開啟進度表</a>`;
-        }
-      } catch (err) {
-        console.error(err);
-        if (els.exportStatus) {
-          els.exportStatus.textContent =
-            (err && err.message) || "匯出失敗，請檢查網路與 Apps Script 部署。";
+          els.exportStatus.textContent = isFetchFail
+            ? "Failed to fetch：請確認 Apps Script 已部署為「任何人」可存取的 /exec 網址。"
+            : msg || "匯出失敗";
         }
       } finally {
         if (els.exportProgressBtn) els.exportProgressBtn.disabled = false;
