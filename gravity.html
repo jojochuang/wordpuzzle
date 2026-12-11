@@ -498,7 +498,7 @@
   <section id="setup" class="screen">
     <div class="setup-card">
       <h1 class="brand">語詞射擊</h1>
-      <p class="brand-sub">使用「猜字拼圖 → 語詞射擊」帶入本課淺藍語詞。先全部輪一次；沒有一次按對的會再輪，直到全部都能一次答對。</p>
+      <p class="brand-sub">使用「猜字拼圖 → 語詞射擊」帶入本課題目：先生字全部輪完，再接著藍色語詞。沒有一次按對的會再輪，直到全部都能一次答對。</p>
       <p id="poolStat" class="pool-stat">讀取本課語詞中…</p>
       <div class="field">
         <label for="playMode">玩法</label>
@@ -1800,7 +1800,8 @@
         playMode = els.playMode.value === "zhuyin" ? "zhuyin" : "listen";
       }
       speakLangMode = els.speakLang.value === "yue" ? "yue" : "zh";
-      passQueue = shuffle(poolTerms.slice());
+      // 維持順序：先生字，再藍色語詞（不要整包打亂）
+      passQueue = poolTerms.slice();
       retryNext = [];
       missedEver = [];
       passIndex = 1;
@@ -1858,7 +1859,13 @@
         blastMeta && (blastMeta.unitName || blastMeta.bookName)
           ? `（${[blastMeta.bookName, blastMeta.unitName].filter(Boolean).join(" · ")}）`
           : "";
-      els.poolStat.innerHTML = `本課淺藍語詞 <strong>${poolTerms.length}</strong> 個${lesson}，全部納入本局；先輪一次，錯過的再複習到全部一次按對。`;
+      const charN = blastMeta && Number(blastMeta.charCount) >= 0 ? Number(blastMeta.charCount) : null;
+      const blueN = charN != null ? Math.max(0, poolTerms.length - charN) : null;
+      const breakdown =
+        charN != null
+          ? `（生字 ${charN} → 再藍色語詞 ${blueN}）`
+          : "";
+      els.poolStat.innerHTML = `本課題目 <strong>${poolTerms.length}</strong> 個${breakdown}${lesson}；先生字輪完再語詞，錯過的再複習到全部一次按對。`;
       els.startBtn.disabled = poolTerms.length < 2;
       if (poolTerms.length < 2) {
         els.setupStatus.textContent = "至少需要 2 個語詞才能開始。";

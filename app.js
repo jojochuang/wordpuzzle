@@ -828,43 +828,42 @@
   }
 
   /**
-   * 本課每個生字：有淺藍（已學可組）語詞就全部納入；
-   * 若該字沒有任何藍色語詞，就只用該生字本身（不是每個字都一定有語詞）。
+   * 題目順序：本課每個生字先全部納入 → 再接著該課淺藍（已學可組）語詞。
+   * （生字一定有；語詞可有可無，不重複已出現的單字）
    */
   async function collectLearnedVocabForUnit(bookId, unitIndex) {
     await loadVocabTerms();
     const units = await loadBook(bookId);
     const unit = units[unitIndex];
-    if (!unit || !unit.chars?.length) return { terms: [], unitName: "" };
+    if (!unit || !unit.chars?.length) return { terms: [], unitName: "", charCount: 0 };
     const learned = await getLearnedCharSet(bookId, unitIndex);
     const seen = new Set();
-    const out = [];
+    const chars = [];
+    const blueTerms = [];
+
     for (const ch of unit.chars) {
-      const blue = [];
+      const key = plainTermKey(ch);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      chars.push(ch);
+    }
+
+    for (const ch of unit.chars) {
       for (const term of findVocabForChar(ch)) {
         const key = plainTermKey(term);
         if (!key || seen.has(key)) continue;
         if (!isLearnedTerm(term, learned)) continue;
-        blue.push(term);
-      }
-      if (blue.length) {
-        for (const term of blue) {
-          const key = plainTermKey(term);
-          if (!key || seen.has(key)) continue;
-          seen.add(key);
-          out.push(term);
-        }
-      } else {
-        // 該生字沒有藍色語詞 → 以單字本身當作題目
-        const key = plainTermKey(ch);
-        if (key && !seen.has(key)) {
-          seen.add(key);
-          out.push(ch);
-        }
+        seen.add(key);
+        blueTerms.push(term);
       }
     }
-    out.sort((a, b) => a.localeCompare(b, "zh-Hant"));
-    return { terms: out, unitName: unit.unit || "" };
+    blueTerms.sort((a, b) => a.localeCompare(b, "zh-Hant"));
+
+    return {
+      terms: chars.concat(blueTerms),
+      unitName: unit.unit || "",
+      charCount: chars.length,
+    };
   }
 
   function setBlastBusy(busy) {
@@ -898,10 +897,10 @@
     setBlastBusy(true);
     try {
       const units = await loadBook(bookId);
-      const { terms, unitName } = await collectLearnedVocabForUnit(bookId, unitIndex);
+      const { terms, unitName, charCount } = await collectLearnedVocabForUnit(bookId, unitIndex);
       if (terms.length < 2) {
         window.alert(
-          "本課可玩語詞不足 2 個（藍色語詞＋無語詞的生字），無法開射擊。請換有更多生字的課次。"
+          "本課生字不足 2 個，無法開射擊。請換有更多生字的課次。"
         );
         return;
       }
@@ -912,6 +911,7 @@
         unitName,
         bookName: (book && book.name) || bookId,
         unitCount: Array.isArray(units) ? units.length : 0,
+        charCount: Number(charCount) || 0,
         savedAt: Date.now(),
       };
       if (book && book.custom) {
