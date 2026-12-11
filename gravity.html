@@ -601,7 +601,8 @@
     /** 重用 4 個方框，避免每題重建大字型 DOM（iPad Chrome OOM） */
     const bubblePool = [];
     const IS_COARSE = matchMedia("(pointer: coarse)").matches;
-    const shootAudio = new Audio("sounds/impact-gunshot-pistol.mp3");
+    // v= 避免瀏覽器／iPad 快取到誤上傳的 correct.mp3
+    const shootAudio = new Audio("sounds/impact-gunshot-pistol.mp3?v=2");
     shootAudio.preload = "auto";
     try {
       shootAudio.load();
