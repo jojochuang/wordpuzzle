@@ -827,7 +827,10 @@
     return false;
   }
 
-  /** 本課所有生字的「待選語詞」中，淺藍（已學可組）語詞 */
+  /**
+   * 本課每個生字：有淺藍（已學可組）語詞就全部納入；
+   * 若該字沒有任何藍色語詞，就只用該生字本身（不是每個字都一定有語詞）。
+   */
   async function collectLearnedVocabForUnit(bookId, unitIndex) {
     await loadVocabTerms();
     const units = await loadBook(bookId);
@@ -837,12 +840,27 @@
     const seen = new Set();
     const out = [];
     for (const ch of unit.chars) {
+      const blue = [];
       for (const term of findVocabForChar(ch)) {
         const key = plainTermKey(term);
         if (!key || seen.has(key)) continue;
         if (!isLearnedTerm(term, learned)) continue;
-        seen.add(key);
-        out.push(term);
+        blue.push(term);
+      }
+      if (blue.length) {
+        for (const term of blue) {
+          const key = plainTermKey(term);
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          out.push(term);
+        }
+      } else {
+        // 該生字沒有藍色語詞 → 以單字本身當作題目
+        const key = plainTermKey(ch);
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          out.push(ch);
+        }
       }
     }
     out.sort((a, b) => a.localeCompare(b, "zh-Hant"));
@@ -883,7 +901,7 @@
       const { terms, unitName } = await collectLearnedVocabForUnit(bookId, unitIndex);
       if (terms.length < 2) {
         window.alert(
-          "本課淺藍（已學可組）語詞不足 2 個，無法開射擊。請確認常用語詞有載入，或換有更多已學字的課次。"
+          "本課可玩語詞不足 2 個（藍色語詞＋無語詞的生字），無法開射擊。請換有更多生字的課次。"
         );
         return;
       }
