@@ -241,9 +241,9 @@
       padding: 0.55rem 0.28rem 0.12rem 0.28rem;
       border-radius: 0.7rem;
       background: var(--tile, #dbeafe);
-      box-shadow: 0 6px 14px rgba(0,0,0,0.18);
-      /* 原放大三倍後再 +30% */
-      font-size: clamp(5.265rem, 17.55vw, 7.215rem);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.16);
+      /* 桌面可較大；觸控裝置縮小避免 GPU 記憶體爆掉（Chrome 閃退） */
+      font-size: clamp(4.2rem, 12vw, 6rem);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -257,9 +257,16 @@
       outline: 3px solid rgba(148, 163, 184, 0.35);
       outline-offset: 2px;
       z-index: 2;
-      will-change: transform;
       transform: translate3d(0, 0, 0);
-      transition: outline-color 120ms ease, opacity 200ms ease;
+      transition: outline-color 120ms ease, opacity 160ms ease;
+    }
+    @media (pointer: coarse) {
+      .bubble {
+        font-size: clamp(3.4rem, 11vw, 4.6rem);
+      }
+      .prompt-zhuyin {
+        font-size: clamp(2.8rem, 11vw, 4.2rem);
+      }
     }
     /* 藍／綠／紫／灰：再拉開色差，仍保持字可讀 */
     .bubble.c0 { --tile: #7dd3fc; outline-color: rgba(14, 165, 233, 0.65); }
@@ -588,7 +595,12 @@
     let arenaW = 0;
     let arenaH = 0;
     let pickGuardUntil = 0; // 防止 pointer + click 雙觸發
+    let driftPaused = false;
+    let speakToken = 0;
     const TILE_COLORS = ["c0", "c1", "c2", "c3"]; // 藍 綠 紫 灰
+    /** 重用 4 個方框，避免每題重建大字型 DOM（iPad Chrome OOM） */
+    const bubblePool = [];
+    const IS_COARSE = matchMedia("(pointer: coarse)").matches;
     const shootAudio = new Audio("sounds/impact-gunshot-pistol.mp3");
     shootAudio.preload = "auto";
     try {
@@ -596,17 +608,13 @@
     } catch (e) {}
 
     function playShootSound() {
+      // 不要 cloneNode：iPad 上會累積 Audio 導致記憶體暴衝閃退
       try {
-        const a = shootAudio.cloneNode();
-        a.volume = 1;
-        const p = a.play();
+        shootAudio.pause();
+        shootAudio.currentTime = 0;
+        const p = shootAudio.play();
         if (p && typeof p.catch === "function") p.catch(() => {});
-      } catch (e) {
-        try {
-          shootAudio.currentTime = 0;
-          shootAudio.play().catch(() => {});
-        } catch (e2) {}
-      }
+      } catch (e) {}
     }
 
     function cacheArenaSize() {
@@ -633,8 +641,9 @@
       );
     }
 
-    /** 同聽寫語詞：每個漢字＝楷體底＋紅色部首疊字；略過 IVS */
-    function buildBubbleChars(term) {
+    /** 同聽寫語詞：楷體底＋紅色部首；寫入既有容器以重用節點 */
+    function fillBubbleChars(container, term) {
+      container.textContent = "";
       const chars = document.createElement("span");
       chars.className = "bubble-chars";
       for (const ch of plainTerm(term)) {
@@ -656,7 +665,32 @@
         wrap.appendChild(radical);
         chars.appendChild(wrap);
       }
-      return chars;
+      container.appendChild(chars);
+    }
+
+    function ensureBubblePool() {
+      while (bubblePool.length < BUBBLE_COUNT) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bubble";
+        btn.hidden = true;
+        btn.style.transform = "translate3d(-9999px,0,0)";
+        els.arena.appendChild(btn);
+        const item = {
+          el: btn,
+          term: "",
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          w: 0,
+          h: 0,
+          bound: false,
+        };
+        bubblePool.push(item);
+        bindBubblePick(btn, item);
+        item.bound = true;
+      }
     }
 
     function loadPoolTerms() {
@@ -744,6 +778,7 @@
     warmVoices();
 
     function speakTerm(term) {
+      const myToken = ++speakToken;
       return new Promise((resolve) => {
         let done = false;
         const finish = () => {
@@ -752,8 +787,8 @@
           clearTimeout(timer);
           resolve();
         };
-        // iPad/Safari 常不觸發 onend，必須設超時，否則 locked 會卡死
-        const timer = setTimeout(finish, 2200);
+        // iPad 常不觸發 onend；超時要短，避免語音佇列堆疊導致閃退
+        const timer = setTimeout(finish, 1600);
         try {
           if (!("speechSynthesis" in window)) {
             finish();
@@ -764,12 +799,19 @@
             finish();
             return;
           }
-          window.speechSynthesis.cancel();
+          try {
+            window.speechSynthesis.cancel();
+          } catch (e) {}
+          if (myToken !== speakToken) {
+            finish();
+            return;
+          }
           const useYue = speakLangMode === "yue";
           const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
           const u = new SpeechSynthesisUtterance(t);
           u.lang = useYue ? "zh-HK" : "zh-TW";
-          u.rate = 0.9;
+          u.rate = 0.95;
+          u.volume = 1;
           if (voice) u.voice = voice;
           u.onend = finish;
           u.onerror = finish;
@@ -786,16 +828,28 @@
       els.roundNum.textContent = String(Math.min(score, goal));
       els.levelLabel.textContent = String(1 + Math.floor(score / 10));
       els.scoreLabel.textContent = `${score}/${goal}`;
-      els.comboBar.innerHTML = "";
-      for (let i = 0; i < 5; i++) {
-        const d = document.createElement("i");
-        if (i < Math.min(5, combo)) d.classList.add("on");
-        els.comboBar.appendChild(d);
+      const onN = Math.min(5, combo);
+      if (!els.comboBar.childElementCount) {
+        for (let i = 0; i < 5; i++) {
+          els.comboBar.appendChild(document.createElement("i"));
+        }
+      }
+      const nodes = els.comboBar.children;
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.toggle("on", i < onN);
       }
     }
 
     function clearBubbles() {
-      bubbles.forEach((b) => b.el.remove());
+      // 隱藏並重用，不要反复 remove/create
+      bubblePool.forEach((b) => {
+        b.el.hidden = true;
+        b.el.classList.remove("correct", "wrong", "gone", "c0", "c1", "c2", "c3");
+        b.el.style.opacity = "";
+        b.term = "";
+        b.vx = 0;
+        b.vy = 0;
+      });
       bubbles = [];
     }
 
@@ -864,11 +918,25 @@
     function startDrift() {
       stopDrift();
       cacheArenaSize();
+      driftPaused = false;
       let collideTick = 0;
+      let acc = 0;
+      const frameMs = IS_COARSE ? 33 : 16; // iPad 約 30fps
       const step = (ts) => {
+        if (driftPaused) {
+          raf = 0;
+          return;
+        }
         if (!lastTs) lastTs = ts;
-        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        const rawDt = ts - lastTs;
         lastTs = ts;
+        acc += rawDt;
+        if (acc < frameMs) {
+          raf = requestAnimationFrame(step);
+          return;
+        }
+        const dt = Math.min(0.05, acc / 1000);
+        acc = 0;
         const w = arenaW;
         const h = arenaH;
         const bottomPad = 100;
@@ -891,9 +959,8 @@
           }
           setBubblePos(b);
         }
-        // 碰撞隔幀算，減輕 iPad 負擔
         collideTick += 1;
-        if (collideTick % 2 === 0) {
+        if (collideTick % 3 === 0) {
           for (let i = 0; i < bubbles.length; i++) {
             for (let j = i + 1; j < bubbles.length; j++) {
               const a = bubbles[i];
@@ -902,15 +969,15 @@
               const dx = b.x + b.w / 2 - (a.x + a.w / 2);
               const dy = b.y + b.h / 2 - (a.y + a.h / 2);
               const dist = Math.hypot(dx, dy) || 1;
-              const push = 8 / dist;
+              const push = 6 / dist;
               a.x -= dx * push * 0.5;
               a.y -= dy * push * 0.5;
               b.x += dx * push * 0.5;
               b.y += dy * push * 0.5;
-              a.vx -= dx * 0.12;
-              a.vy -= dy * 0.12;
-              b.vx += dx * 0.12;
-              b.vy += dy * 0.12;
+              a.vx -= dx * 0.1;
+              a.vy -= dy * 0.1;
+              b.vx += dx * 0.1;
+              b.vy += dy * 0.1;
             }
           }
         }
@@ -957,7 +1024,9 @@
 
     function spawnRound() {
       locked = false;
+      stopDrift();
       clearBubbles();
+      ensureBubblePool();
       cacheArenaSize();
       const picked = pickRoundTerms();
       if (!picked) {
@@ -979,38 +1048,30 @@
       }
 
       const placed = [];
-      // 先掛上量尺寸（貼合中文），再找不重疊位置
-      const pending = picked.terms.map((term) => {
+      picked.terms.forEach((term, idx) => {
+        const item = bubblePool[idx];
+        const btn = item.el;
         const label = plainTerm(term);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "bubble";
-        btn.style.transform = "translate3d(-9999px, 0, 0)";
-        btn.setAttribute("aria-label", label);
-        btn.appendChild(buildBubbleChars(term));
-        els.arena.appendChild(btn);
-        const dim = measureBubble(btn);
-        return { term, btn, dim };
-      });
-
-      pending.forEach(({ term, btn, dim }, idx) => {
-        const pos = placeWithoutOverlap(dim.w, dim.h, placed);
-        const speed = 24 + Math.random() * 22;
-        const ang = Math.random() * Math.PI * 2;
+        btn.hidden = false;
+        btn.classList.remove("correct", "wrong", "gone", "c0", "c1", "c2", "c3");
         btn.classList.add(TILE_COLORS[idx % TILE_COLORS.length]);
-        const item = {
-          el: btn,
-          term,
-          x: pos.x,
-          y: pos.y,
-          vx: Math.cos(ang) * speed,
-          vy: Math.sin(ang) * speed,
-          w: dim.w,
-          h: dim.h,
-        };
+        btn.style.opacity = "";
+        btn.style.transform = "translate3d(-9999px,0,0)";
+        btn.setAttribute("aria-label", label);
+        fillBubbleChars(btn, term);
+        const dim = measureBubble(btn);
+        const pos = placeWithoutOverlap(dim.w, dim.h, placed);
+        const speed = 18 + Math.random() * 16;
+        const ang = Math.random() * Math.PI * 2;
+        item.term = term;
+        item.x = pos.x;
+        item.y = pos.y;
+        item.vx = Math.cos(ang) * speed;
+        item.vy = Math.sin(ang) * speed;
+        item.w = dim.w;
+        item.h = dim.h;
         setBubblePos(item);
         placed.push(item);
-        bindBubblePick(btn, item);
         bubbles.push(item);
       });
       updateHud();
@@ -1054,10 +1115,16 @@
 
     function endGame(msg) {
       locked = true;
+      driftPaused = true;
       stopDrift();
+      speakToken += 1;
       try {
         window.speechSynthesis && window.speechSynthesis.cancel();
       } catch (e) {}
+      try {
+        shootAudio.pause();
+      } catch (e) {}
+      clearBubbles();
       els.overTitle.textContent = score >= goal ? "通關！" : "本局結束";
       els.overMsg.textContent = msg || `分數 ${score}/${goal}`;
       els.overOverlay.hidden = false;
@@ -1162,6 +1229,19 @@
           b.y = Math.max(4, Math.min(b.y, h - b.h - 100));
           setBubblePos(b);
         }
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        driftPaused = true;
+        stopDrift();
+        speakToken += 1;
+        try {
+          window.speechSynthesis && window.speechSynthesis.cancel();
+        } catch (e) {}
+      } else if (!els.play.hidden && els.overOverlay.hidden && bubbles.length) {
+        startDrift();
       }
     });
 
