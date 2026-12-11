@@ -597,6 +597,9 @@
     let pickGuardUntil = 0; // 防止 pointer + click 雙觸發
     let driftPaused = false;
     let speakToken = 0;
+    let speakChain = Promise.resolve();
+    let speakKeepAlive = 0;
+    let cachedVoices = [];
     const TILE_COLORS = ["c0", "c1", "c2", "c3"]; // 藍 綠 紫 灰
     /** 重用 4 個方框，避免每題重建大字型 DOM（iPad Chrome OOM） */
     const bubblePool = [];
@@ -728,10 +731,17 @@
       const n = ((v && v.name) || "").toLowerCase();
       return needles.some((x) => n.includes(String(x).toLowerCase()));
     }
+    function refreshVoiceCache() {
+      if (!("speechSynthesis" in window)) return;
+      try {
+        const list = window.speechSynthesis.getVoices() || [];
+        if (list.length) cachedVoices = list;
+      } catch (e) {}
+    }
     function pickVoiceZh() {
-      if (!("speechSynthesis" in window)) return null;
-      const voices = window.speechSynthesis.getVoices();
-      if (!voices || !voices.length) return null;
+      refreshVoiceCache();
+      const voices = cachedVoices;
+      if (!voices.length) return null;
       const zh = voices.filter((v) => (v.lang || "").toLowerCase().startsWith("zh-tw"));
       if (zh.length) {
         const m = zh.find((v) => voiceNameHas(v, "美佳", "meijia"));
@@ -740,9 +750,9 @@
       return voices.find((v) => (v.lang || "").toLowerCase().startsWith("zh")) || voices[0];
     }
     function pickVoiceYue() {
-      if (!("speechSynthesis" in window)) return null;
-      const voices = window.speechSynthesis.getVoices();
-      if (!voices || !voices.length) return null;
+      refreshVoiceCache();
+      const voices = cachedVoices;
+      if (!voices.length) return null;
       const byName = (...needles) => voices.find((v) => voiceNameHas(v, ...needles));
       let v = byName("sinji", "信佳");
       if (v) return v;
@@ -772,52 +782,117 @@
     function warmVoices() {
       if (!("speechSynthesis" in window)) return;
       try {
-        window.speechSynthesis.getVoices();
-        window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+        refreshVoiceCache();
+        window.speechSynthesis.onvoiceschanged = () => refreshVoiceCache();
       } catch (e) {}
     }
     warmVoices();
 
-    function speakTerm(term) {
-      const myToken = ++speakToken;
-      return new Promise((resolve) => {
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolve();
-        };
-        const t = plainTerm(term);
-        // iPad 常不觸發 onend；依字數估時長，寧可多等也不要提早開下一題造成疊音
-        const waitMs = Math.min(4500, 900 + Math.max(1, [...t].length) * 520);
-        const timer = setTimeout(finish, waitMs);
+    function startSpeakKeepAlive() {
+      stopSpeakKeepAlive();
+      // Chrome 長時間 speak 會無聲：定期 pause/resume 續命
+      speakKeepAlive = setInterval(() => {
         try {
-          if (!("speechSynthesis" in window) || !t) {
-            finish();
-            return;
+          if (window.speechSynthesis && speechSynthesis.speaking && !speechSynthesis.paused) {
+            speechSynthesis.pause();
+            speechSynthesis.resume();
           }
-          try {
-            window.speechSynthesis.cancel();
-          } catch (e) {}
-          if (myToken !== speakToken) {
-            finish();
-            return;
-          }
-          const useYue = speakLangMode === "yue";
-          const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
-          const u = new SpeechSynthesisUtterance(t);
-          u.lang = useYue ? "zh-HK" : "zh-TW";
-          u.rate = 0.95;
-          u.volume = 1;
-          if (voice) u.voice = voice;
-          u.onend = finish;
-          u.onerror = finish;
-          window.speechSynthesis.speak(u);
-        } catch (e) {
-          finish();
+        } catch (e) {}
+      }, 9000);
+    }
+    function stopSpeakKeepAlive() {
+      if (speakKeepAlive) clearInterval(speakKeepAlive);
+      speakKeepAlive = 0;
+    }
+
+    function hardResetSpeech() {
+      stopSpeakKeepAlive();
+      try {
+        if ("speechSynthesis" in window) {
+          speechSynthesis.cancel();
+          // 有些瀏覽器 cancel 後會卡在 paused
+          speechSynthesis.resume();
         }
+      } catch (e) {}
+    }
+
+    function delay(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    /**
+     * 串列朗讀：等上一句真的結束再念下一句。
+     * 盡量少用 cancel（iPad/Chrome 反覆 cancel+speak 玩幾分鐘後語音會死掉，重整也救不回）。
+     */
+    function speakTerm(term) {
+      const t = plainTerm(term);
+      if (!t) return Promise.resolve();
+      const myToken = ++speakToken;
+
+      speakChain = speakChain.catch(() => {}).then(async () => {
+        if (myToken !== speakToken) return;
+        if (!("speechSynthesis" in window)) return;
+
+        // 若仍在播，等它自然結束；只有卡住才輕量 cancel
+        const startWait = performance.now();
+        while (
+          myToken === speakToken &&
+          (speechSynthesis.speaking || speechSynthesis.pending) &&
+          performance.now() - startWait < 3500
+        ) {
+          await delay(80);
+        }
+        if (myToken !== speakToken) return;
+        if (speechSynthesis.speaking || speechSynthesis.pending) {
+          try {
+            speechSynthesis.cancel();
+          } catch (e) {}
+          await delay(120); // cancel 後稍等再 speak，避免引擎壞掉
+        }
+        if (myToken !== speakToken) return;
+
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            stopSpeakKeepAlive();
+            resolve();
+          };
+          const waitMs = Math.min(5000, 1000 + Math.max(1, [...t].length) * 550);
+          const timer = setTimeout(finish, waitMs);
+          try {
+            refreshVoiceCache();
+            const useYue = speakLangMode === "yue";
+            const voice = useYue ? pickVoiceYue() || pickVoiceZh() : pickVoiceZh();
+            const u = new SpeechSynthesisUtterance(t);
+            u.lang = useYue ? "zh-HK" : "zh-TW";
+            u.rate = 0.95;
+            u.volume = 1;
+            if (voice) u.voice = voice;
+            u.onend = finish;
+            u.onerror = finish;
+            startSpeakKeepAlive();
+            speechSynthesis.resume();
+            speechSynthesis.speak(u);
+            // 若引擎已死：speak 後仍不 speaking，試一次恢復
+            setTimeout(() => {
+              if (done || myToken !== speakToken) return;
+              try {
+                if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+                  speechSynthesis.resume();
+                  speechSynthesis.speak(u);
+                }
+              } catch (e) {}
+            }, 280);
+          } catch (e) {
+            finish();
+          }
+        });
       });
+
+      return speakChain;
     }
 
     function updateHud() {
@@ -1118,9 +1193,8 @@
       driftPaused = true;
       stopDrift();
       speakToken += 1;
-      try {
-        window.speechSynthesis && window.speechSynthesis.cancel();
-      } catch (e) {}
+      speakChain = Promise.resolve();
+      hardResetSpeech();
       try {
         shootAudio.pause();
       } catch (e) {}
@@ -1154,22 +1228,21 @@
       try {
         localStorage.setItem(SPEAK_LANG_KEY, speakLangMode);
       } catch (e) {}
-      // iOS：在使用者手勢內預熱語音／音效
+      // iOS：在使用者手勢內預熱音效；不要 cancel 空語音（會弄壞引擎）
       try {
         shootAudio.play().then(() => {
           shootAudio.pause();
           shootAudio.currentTime = 0;
         }).catch(() => {});
-        if ("speechSynthesis" in window) {
-          window.speechSynthesis.cancel();
-          const warm = new SpeechSynthesisUtterance(" ");
-          warm.volume = 0;
-          window.speechSynthesis.speak(warm);
-          window.speechSynthesis.cancel();
-        }
+        refreshVoiceCache();
+        try {
+          speechSynthesis.resume();
+        } catch (e) {}
       } catch (e) {}
       score = 0;
       combo = 0;
+      speakToken += 1;
+      speakChain = Promise.resolve();
       showPlay();
       updateHud();
       // 等 layout 後再放球
@@ -1237,11 +1310,15 @@
         driftPaused = true;
         stopDrift();
         speakToken += 1;
+        speakChain = Promise.resolve();
+        hardResetSpeech();
+      } else {
         try {
-          window.speechSynthesis && window.speechSynthesis.cancel();
+          speechSynthesis && speechSynthesis.resume();
         } catch (e) {}
-      } else if (!els.play.hidden && els.overOverlay.hidden && bubbles.length) {
-        startDrift();
+        if (!els.play.hidden && els.overOverlay.hidden && bubbles.length) {
+          startDrift();
+        }
       }
     });
 
